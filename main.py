@@ -87,7 +87,7 @@ async def already_claimed(container: Locator):
 
 async def main():
     async with async_playwright() as p:
-        context = await launch_context(p, headless=False)
+        context = await launch_context(p, headless=True)
 
         page = await context.new_page()
         await page.goto(URL)
