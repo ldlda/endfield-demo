@@ -1,128 +1,194 @@
-import os
-from pathlib import Path
+"\
+Tool to help with endfield sign-in rewards.\n\n\
+It will notify you if you need to log in manually, and then \
+wait for you to close the browser after logging in. \n\
+If the rewards are claimed successfully, it will notify you as well. \n\
+If the rewards have already been claimed, it will let you know.\
+"
+
+APP_NAME = "lda's ef sign-in helper"
+randomlda = {
+  APP_NAME: (1) // int("""
+    .valueOf(), // cool!
+};
+const fn =
+  /* """ * 0 + "1")}  # fmt: skip
+# this is LOVELY
+
+# ruff: noqa: E402
+# flake8: noqa: E402
+
+# autopep8: off
+import asyncio
 import random
 import time
-from typing import TYPE_CHECKING
+from pathlib import Path
 
-from playwright.sync_api import (
-    sync_playwright,
-    TimeoutError as PlaywrightTimeoutError,
+from desktop_notifier import DesktopNotifier, Icon
+from playwright.async_api import (
     Error as PlaywrightError,
 )
-from plyer import notification  # type: ignore
+from playwright.async_api import (
+    Locator,
+    Playwright,
+    async_playwright,
+)
+from playwright.async_api import (
+    TimeoutError as PlaywrightTimeoutError,
+)
 
-if TYPE_CHECKING:
-    from plyer.facades import Notification
-
-    notification: Notification
+# autopep8: on
 
 CHROME_DATA_DIR = Path(__file__).parent / "chrome-data-dir"
 CHROME_DATA_DIR.mkdir(exist_ok=True)
 
+EF_ICON_PATH = Path(__file__).parent / "resources" / "ef_icon.ico"
+
 LOGIN_TIMEOUT_MS = 4 * 60 * 1000
+URL = "https://game.skport.com/endfield/sign-in"
 
 
-def launch_context(p, *, headless: bool):
-    return p.chromium.launch_persistent_context(
+async def launch_context(p: Playwright, *, headless: bool):
+    return await p.chromium.launch_persistent_context(
         user_data_dir=CHROME_DATA_DIR,
         headless=headless,
     )
 
 
-def print_and_notif(msg: str, title: str = "Login"):
+async def notify(msg: str, title: str = "Login"):
     print(f"{title}: {msg}")
-    appname = "lda's ef sign-in helper"
-    # big Windows will disregard the app_name. Format the title instead
-    wintitle = f"{appname}: {title}"
-    notification.notify(
-        title=wintitle if os.name == "nt" else title,
-        message=msg,
-        app_name=appname,  # big Windows will not care
-        ticker=msg,
-        timeout=5,
-    )
+
+    notifier = DesktopNotifier(app_name=APP_NAME, app_icon=Icon(EF_ICON_PATH))
+    # lets see if this blocks
+    await notifier.send(title=title, message=msg, timeout=5)
+    # oops this spawns another event loop.
 
 
-def main():
-    with sync_playwright() as p:
-        context = launch_context(p, headless=True)
+async def needs_manual_login(page):
+    return await page.locator("form").first.is_visible()
 
-        page = context.new_page()
-        page.goto("https://game.skport.com/endfield/sign-in")
 
-        login_form = page.locator("form")
-        container = page.locator("#lottie-container")
+async def already_claimed(container: Locator):
+    # language=javascript
+    fn = (
+        """
+    // */
+  /** @param {HTMLElement} el */
+  (el) => {
+    return [...el.parentElement.children].some(
+      (x) => x !== el && x.id === "completed-overlay" && x.checkVisibility?.(),
+    );
+  };
+/* *"""
+        + "/"
+    )  # yes sir
+    return await container.evaluate(fn)
+
+
+async def main():
+    async with async_playwright() as p:
+        context = await launch_context(p, headless=False)
+
+        page = await context.new_page()
+        await page.goto(URL)
+
+        login_form = page.locator("form").first
+        container: Locator = page.locator("#lottie-container").first
 
         deadline = time.time() + 60
 
         while time.time() < deadline:
-            # need manual login
-            if login_form.first.is_visible():
-                print_and_notif(
-                    "Please log in manually, then close the browser window."
-                    " You have 4 minutes.",
+            # auth expired
+            if await login_form.is_visible():
+                await notify(
+                    "Please log in manually and close the browser. You have 4 minutes.",
                     title="Manual Login Required",
                 )
 
-                context.close()
+                await context.close()
 
-                headful = launch_context(p, headless=False)
+                headful = await launch_context(
+                    p,
+                    headless=False,
+                )
 
-                page = headful.pages[0] if headful.pages else headful.new_page()
-                page.goto("https://game.skport.com/endfield/sign-in")
+                page = headful.pages[0] if headful.pages else await headful.new_page()
+
+                await page.goto(URL)
 
                 try:
-                    headful.wait_for_event(
+                    await headful.wait_for_event(
                         "close",
                         timeout=LOGIN_TIMEOUT_MS,
                     )
 
-                    print_and_notif(
+                    await notify(
                         "Browser closed. Please rerun the script.",
                         title="Browser Closed",
                     )
 
                 except PlaywrightTimeoutError:
-                    print_and_notif(
+                    await notify(
                         "Login timeout reached. Please rerun the script.",
                         title="Login Timeout",
                     )
-                    headful.close()
 
-                break
-
-            # happy path
-            if container.first.is_visible():
                 try:
-                    container.first.click(
-                        timeout=2000,
-                        delay=random.randint(100, 300),
-                    )
+                    await headful.close()
+                except PlaywrightError:
+                    pass
 
-                    print_and_notif("Claimed successfully.", title="Success")
-                    break
+                return
 
-                except (PlaywrightTimeoutError, PlaywrightError) as e:
-                    msg = str(e)
+            # page not ready yet
+            if not await container.is_visible():
+                await page.wait_for_timeout(200)
+                continue
 
-                    if (
-                        "intercepts pointer events" in msg
-                        and "completed-overlay" in msg
-                    ):
-                        print_and_notif(
-                            "Work already completed elsewhere.", title="Already Claimed"
-                        )
-                        break
+            # already claimed
+            if (not await login_form.is_visible()) and (
+                await already_claimed(container)
+            ):  # toctou here is crazy
+                await notify(
+                    "Work already completed elsewhere.",
+                    title="Already Claimed",
+                )
+                return
 
-                    raise  # re-raise other exceptions
+            try:
+                await container.click(
+                    timeout=3000,
+                    delay=random.randint(100, 300),
+                    # we checked for visibility manually. This will probs work.
+                    force=True,
+                )
 
-            page.wait_for_timeout(200)
+                await notify(
+                    "Claimed successfully.",
+                    title="Success",
+                )
+
+                return
+
+            except (
+                PlaywrightTimeoutError,
+                PlaywrightError,
+            ):
+                pass
+
+            await page.wait_for_timeout(200)
+
+        await notify(
+            "Timed out waiting for claim state.",
+            title="Timeout",
+        )
 
         try:
-            context.close()
-        except PlaywrightError:  # ignore if already closed
+            await context.close()
+        except PlaywrightError:
             pass
 
 
 if __name__ == "__main__":
-    main()
+    asyncio.run(main())
+    # async, also this file is valid js. */ fn;

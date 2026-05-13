@@ -57,3 +57,7 @@ then you are set
 
 > [!NOTE]
 > to reload the bin after a change, do `uv sync`
+
+## copyright
+
+icon is 100% arknights endfield. else check the files
