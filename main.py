@@ -1,12 +1,19 @@
 from pathlib import Path
 import random
 import time
+from typing import TYPE_CHECKING, cast
 
 from playwright.sync_api import (
     sync_playwright,
     TimeoutError as PlaywrightTimeoutError,
     Error as PlaywrightError,
 )
+from plyer import notification  # type: ignore
+
+if TYPE_CHECKING:
+    from plyer.facades import Notification
+
+    notification: Notification
 
 CHROME_DATA_DIR = Path(__file__).parent / "chrome-data-dir"
 CHROME_DATA_DIR.mkdir(exist_ok=True)
@@ -18,6 +25,18 @@ def launch_context(p, *, headless: bool):
     return p.chromium.launch_persistent_context(
         user_data_dir=CHROME_DATA_DIR,
         headless=headless,
+    )
+
+
+def print_and_notif(msg: str, title: str = "Endfield Login"):
+    print(f"{title}: {msg}")
+
+    notification.notify(
+        title=title,
+        message=msg,
+        app_name="lda's Endfield Login",  # this shit doesnt work! always "python"
+        ticker=msg,
+        timeout=5,
     )
 
 
@@ -36,7 +55,9 @@ def main():
         while time.time() < deadline:
             # need manual login
             if login_form.first.is_visible():
-                print("Please log in manually, then close the browser window.")
+                print_and_notif(
+                    "Please log in manually, then close the browser window."
+                )
 
                 context.close()
 
@@ -51,10 +72,10 @@ def main():
                         timeout=LOGIN_TIMEOUT_MS,
                     )
 
-                    print("Browser closed. Please rerun the script.")
+                    print_and_notif("Browser closed. Please rerun the script.")
 
                 except PlaywrightTimeoutError:
-                    print("Login timeout reached.")
+                    print_and_notif("Login timeout reached.")
                     headful.close()
 
                 break
@@ -67,7 +88,7 @@ def main():
                         delay=random.randint(100, 300),
                     )
 
-                    print("clicked")
+                    print_and_notif("Login successful.")
                     break
 
                 except (PlaywrightTimeoutError, PlaywrightError) as e:
@@ -77,7 +98,7 @@ def main():
                         "intercepts pointer events" in msg
                         and "completed-overlay" in msg
                     ):
-                        print("Work already completed elsewhere.")
+                        print_and_notif("Work already completed elsewhere.")
                         break
 
                     raise  # re-raise other exceptions
