@@ -9,9 +9,13 @@ dependencies = [
     "playwright>=1.59.0",
 ]
 
-[tool.uv]
-package = true
+# use this instead of tool.uv.package to avoid uv bullshit
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
 # setup alias for running the main.py file
 [project.scripts]
-playwright-demo = "main:main"
-akef-signin = "main:main"
+playwright-demo = "playwright_demo:main"
+akef-signin = "playwright_demo:main"
+# main.py has a main. Why this no work? uv tripping

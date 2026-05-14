@@ -176,7 +176,7 @@ async def program():
             ):
                 pass
 
-            await page.wait_for_timeout(200)
+            await page.wait_for_timeout(1000)
 
         await notify(
             "Timed out waiting for claim state.",
