@@ -56,7 +56,11 @@ now run that program first to login manually
 then you are set
 
 > [!NOTE]
-> to reload the bin after a change, do `uv sync`
+> to reload the bin after a change, do `uv sync`f
+
+### fuck shit ass
+
+sometimes taskschd Just Breaks. restart or relog (Win + L)
 
 ## copyright
 
