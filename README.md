@@ -56,7 +56,7 @@ now run that program first to login manually
 then you are set
 
 > [!NOTE]
-> to reload the bin after a change, do `uv sync`f
+> to reload the bin after a change, do `uv sync`
 
 ### fuck shit ass
 
