@@ -1,21 +1,32 @@
 [project]
-name = "playwright-demo"
+name = "endfield-helper"
 version = "0.1.0"
-description = "Add your description here"
+description = "lda's ef sign-in helper"
 readme = "README.md"
 requires-python = ">=3.14"
+authors = [{ name = "lda", email = "lda@ldlda.com" }]
 dependencies = [
-    "desktop-notifier>=6.2.0",
-    "playwright>=1.59.0",
+  "desktop-notifier>=6.2.0",
+  "playwright>=1.59.0",
+  "pydantic>=2.14.2",
+  "rich>=14.2.0",
+  "textual>=8.2.8",
+  "tomlkit>=0.15.2",
 ]
 
-# use this instead of tool.uv.package to avoid uv bullshit
+# Interactive setup workspace and compatibility alias for the browser workflow.
+[project.scripts]
+endfield-helper = "endfield_helper.app:main"
+playwright-demo = "endfield_helper:main"
+
+# Windows launches this entry point without allocating a console window.
+[project.gui-scripts]
+akef-signin = "endfield_helper.signin:main"
+
+# Build the Python package and include its third-party notification icon.
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
-# setup alias for running the main.py file
-[project.scripts]
-playwright-demo = "playwright_demo:main"
-akef-signin = "playwright_demo:main"
-# main.py has a main. Why this no work? uv tripping
+[tool.hatch.build.targets.wheel.force-include]
+"resources/ef_icon.ico" = "endfield_helper/resources/ef_icon.ico"

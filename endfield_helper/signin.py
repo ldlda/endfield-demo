@@ -1,25 +1,19 @@
-"\
-Tool to help with endfield sign-in rewards.\n\n\
-It will notify you if you need to log in manually, and then \
-wait for you to close the browser after logging in. \n\
-If the rewards are claimed successfully, it will notify you as well. \n\
-If the rewards have already been claimed, it will let you know.\
-"
+"""Tool to help with endfield sign-in rewards.
 
-APP_NAME = "lda's ef sign-in helper"
-randomlda = {APP_NAME: (1) // int("""
-    .valueOf(), // cool!
-};
-const fn =
-  /* """ * 0 + "1")}  # fmt: skip
-# this is LOVELY
+It will notify you if you need to log in manually, and then
+wait for you to close the browser after logging in.
 
-# autopep8: off
+If the rewards are claimed successfully, it will notify you as well.
+
+If the rewards have already been claimed, it will let you know.
+"""
+
 import argparse
 import asyncio
 import logging
 import os
 import random
+import sys
 from collections.abc import Awaitable, Callable
 from contextlib import asynccontextmanager
 from inspect import isawaitable
@@ -28,7 +22,6 @@ from math import ceil
 from pathlib import Path
 from typing import Any
 
-os.environ["PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD"] = "1"
 from desktop_notifier import DesktopNotifier, Icon
 from playwright.async_api import (
     Error as PlaywrightError,
@@ -42,14 +35,21 @@ from playwright.async_api import (
 from playwright.async_api import (
     TimeoutError as PlaywrightTimeoutError,
 )
-
-# autopep8: on
+from rich.logging import RichHandler
 
 # resources and constants
-CHROME_DATA_DIR = Path(__file__).parent / "chrome-data-dir"
-CHROME_DATA_DIR.mkdir(exist_ok=True)
 
+APP_NAME = "lda's ef sign-in helper"
+ROOT_DIR = Path(__file__).parent.parent
+
+CHROME_DATA_DIR = (
+    Path(os.environ.get("LDA_CHROME_DATA_DIR") or ROOT_DIR) / "chrome-data-dir"
+)
+
+# Wheels place the icon inside the package; source checkouts keep resources at root.
 EF_ICON_PATH = Path(__file__).parent / "resources" / "ef_icon.ico"
+if not EF_ICON_PATH.is_file():
+    EF_ICON_PATH = ROOT_DIR / "resources" / "ef_icon.ico"
 
 LOGIN_TIMEOUT_MS = 30 * 60 * 1000
 CLAIM_TIMEOUT_MS = 90 * 1000
@@ -58,20 +58,39 @@ URL = "https://game.skport.com/endfield/sign-in"
 
 DESKTOP_NOTIFIER = DesktopNotifier(app_name=APP_NAME, app_icon=Icon(EF_ICON_PATH))
 
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s.%(msecs)03d %(levelname)-8s %(name)s: %(message)s",
-    datefmt="%Y-%m-%d %H:%M:%S",
-)
 logger = logging.getLogger(__name__)
 
 
+def configure_logging(*, unattended: bool) -> None:
+    """Use one console handler, or a file when launched without standard streams."""
+    if sys.stderr is None:
+        log_root = (
+            Path(os.environ.get("LOCALAPPDATA", ROOT_DIR)) / "endfield-helper" / "logs"
+        )
+        log_root.mkdir(parents=True, exist_ok=True)
+        handler = logging.FileHandler(log_root / "signin.log", encoding="utf-8")
+    elif unattended:
+        handler = logging.StreamHandler(sys.stderr)
+    else:
+        handler = RichHandler(rich_tracebacks=True)
+    # Configure only this module; importing it must not change the host app's logs.
+    for previous in logger.handlers[:]:
+        logger.removeHandler(previous)
+        previous.close()
+    logger.addHandler(handler)
+    handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)-8s %(message)s"))
+    logger.setLevel(logging.INFO)
+    logger.propagate = False
+
+
 @asynccontextmanager
-async def launch_context(p: Playwright, *, headless: bool):
+async def launch_context(p: Playwright, *, headless: bool, **kwargs):
     """Own the browser context so every exit path closes its profile."""
+    CHROME_DATA_DIR.mkdir(parents=True, exist_ok=True)
     async with await p.chromium.launch_persistent_context(
         user_data_dir=CHROME_DATA_DIR,
         headless=headless,
+        **kwargs,
     ) as context:
         yield context
 
@@ -89,7 +108,7 @@ async def _playwright():
     try:
         p = await asyncio.shield(startup)
     except asyncio.CancelledError:
-        result, = await asyncio.gather(startup, return_exceptions=True)
+        (result,) = await asyncio.gather(startup, return_exceptions=True)
         if not isinstance(result, BaseException):
             await result.stop()
         raise
@@ -106,44 +125,32 @@ async def notify(
     notifier=DESKTOP_NOTIFIER,
     on_clicked: Callable[[], Any] | None = None,
 ):
-    """Send a desktop notification.
-
-    desktop_notifier can't make callbacks that rerun the script... im crine.
-    """
-    # print(f"{title}: {msg}")
+    """Report a result without making notification delivery a workflow failure."""
     logger.info("%s: %s", title, msg)
-    await notifier.send(title=title, message=msg, timeout=5, on_clicked=on_clicked)
+    try:
+        await notifier.send(title=title, message=msg, timeout=5, on_clicked=on_clicked)
+    except Exception:
+        # Non-interactive sessions may have no notification service. Cancellation
+        # still propagates because CancelledError is not an Exception subclass.
+        logger.warning("Could not deliver desktop notification.", exc_info=True)
 
 
 async def wait_for_manual_login(page: Page, *, timeout: int = LOGIN_TIMEOUT_MS):
-    "suitable as a task, does raise PlaywrightTimeoutError if timeout reached. Set to 0 for no timeout."
+    """Wait for the login form; timeout=0 waits until cancelled."""
     await page.locator("form").first.wait_for(timeout=timeout)
     logger.info("Manual login detected, form is visible.")
 
 
 async def already_claimed(container: Locator):
     # language=javascript
-    fn = """// */
+    fn = """
   /** @param {HTMLElement} el */
   (el) => {
     return [...el.parentElement.children].some(
       (x) => x !== el && x.id === "completed-overlay" && x.checkVisibility?.(),
     );
   };
-/* *\x2f"""  # yes sir
-    # python: 2f -> /, below call would receive:
-    # - first line: commented out end block comment
-    # - the function (thanks chatgpt)
-    # - last line: starts and ends a block comment
-
-    # js: middle of the file.
-    # - ends the block comment full of python
-    # - the function (thanks chatgpt)
-    # - starts another block comment full of python
-    # - note the next asterisk slash is at the end of the file, and
-    # **nothing in between** could have those two characters together.
-    # - unless you immediately start a new block comment. Or have valid js code in between.
-    # return await container.evaluate(Path(__file__).read_text()) # works btw
+    """
     return await container.evaluate(fn)
 
 
@@ -171,7 +178,9 @@ async def click_loop(page: Page):
         return
     logger.debug("Starting click loop.")
     for t in count(1):  # can be interrupted by timeout at any await point
-        await asyncio.sleep(2)
+        await asyncio.sleep(
+            3
+        )  # wait a bit before clicking. Theres an intro to this site.
         logger.debug("Attempt %d: Clicking claim button.", t)
         try:
             await container.click(
@@ -195,7 +204,7 @@ async def click_loop(page: Page):
                 )
             else:
                 await notify(
-                    f"Claimed successfully after {t} attempts.",
+                    f"Claimed successfully after {t} attempts.",  # consistently 2, why?
                     title="Success",
                 )
 
@@ -209,19 +218,21 @@ async def claim_loop(p: Playwright) -> bool:
     Does have a timeout.
 
     Raises:
-        LoginNeededError: If manual login is required.
+        :class:`LoginNeededError`: If manual login is required.
         other exceptions may be raised if there are unexpected errors during the claim process.
 
     Returns:
         True: If the reward is claimed successfully or already claimed.
         False: If the reward is not claimed and the timeout is reached.
     """
+    # A login request is recoverable; selector/network failures propagate to the
+    # caller. The deadline bounds polling if the site's markup changes.
     async with launch_context(p, headless=True) as context:
         page = await context.new_page()
         await page.goto(URL)
         logger.debug("Page loaded.")
 
-        # the following code is BUNS
+        # Race login detection, claiming, and page closure under one deadline.
         tasks: list[asyncio.Task] = [
             asyncio.create_task(wait_for_manual_login(page, timeout=0)),
             asyncio.create_task(click_loop(page)),
@@ -377,7 +388,9 @@ async def program2(nogui: bool = False) -> int:
     logger.info("Starting sign-in automation.")
     async with _playwright() as p:
         try:
-            logger.info("Attempting to claim reward",)
+            logger.info(
+                "Attempting to claim reward",
+            )
             if await claim_loop(p):
                 logger.info("Sign-in reward workflow completed.")
                 return 0
@@ -402,18 +415,18 @@ async def program2(nogui: bool = False) -> int:
             )
             return 1
         logger.info("Manual authentication finished. Retrying claim.")
-
-        if await claim_loop(p):
-            logger.info("Sign-in reward workflow completed.")
-            return 0
-
-        logger.warning(
-            "Manual authentication failed; login is still required."
-        )
-        await notify(
-            "Still not logged in. Please check your session.",
-            title="Login Failed",
-        )
+        try:
+            if await claim_loop(p):
+                logger.info("Sign-in reward workflow completed.")
+                return 0
+        except LoginNeededError:
+            logger.warning("Manual authentication failed; login is still required.")
+            await notify(
+                "Still not logged in. Please check your session.",
+                title="Login Failed",
+            )
+            return 1
+        logger.debug("timed out again, why!")
         return 1
 
 
@@ -440,15 +453,19 @@ def cli():
 
     return parser.parse_args()
 
-def main():  # uv no main fix
+
+def main() -> int:
+    """Run the standalone browser workflow and return a process exit code."""
+
     async def run_program():
         args = cli()
+        configure_logging(unattended=args.unattended)
         try:
             if args.manual_login:
                 async with _playwright() as p:
                     return not await manual_login(p)
             else:
-                return await program2(nogui=args.unattended) # catch program failed exception <<<< return 1
+                return await program2(nogui=args.unattended)
         except Exception as e:
             logger.exception("Unhandled exception in sign-in helper.")
             await notify(
@@ -467,4 +484,3 @@ def main():  # uv no main fix
 
 if __name__ == "__main__":
     raise SystemExit(main())
-    # async, also this file is valid js. */ fn;

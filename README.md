@@ -1,67 +1,89 @@
-# Playwright demo
+# Endfield Helper
 
-the smallest subset of stuff you can use for a demo
+A browser sign-in helper for Arknights: Endfield, with a Textual setup workspace in progress.
 
-worked on with chatgpt (not even codex) for a Thing that solves a problem.
+## Run the workspace
 
-## how to set ts up to run daily
-
-> [!NOTE]
-> Windows only, on other platforms find your own way
-
-### set up the project
-
-remember where you put this project dont move it
-
-after clone run:
-
-```bash
+```powershell
 uv sync
+uv run endfield-helper
 ```
 
-youre done
+The workspace currently uses **mock automation**. Run now, Log in, Cancel, and the scenario selector exercise the UI without opening a browser, claiming rewards, or registering scheduled tasks. State resets when the app closes. Settings and scheduler integration are still placeholders.
 
-if you decide to move the project run uv sync again, and change the program path below
+You can also launch it with `uv run python -m endfield_helper.app`.
 
-### setup automation
+## Configuration model
 
-so uhh open task scheduler
+- A **Profile** describes a saved identity: its label, browser user-data directory, and Chrome subprofile directory.
+- A **Task** references one profile and one automation implementation, such as `endfield`.
+- A **Schedule** references one task. Several schedules can reference the same task; tasks can also run manually with no schedule.
 
-Create Basic Task at the right
+Profiles contain the browser settings Endfield needs today. The automation interprets those settings; the UI never chooses a different identity implicitly.
 
-name it descriptively (dont sfdkjhgsfkjahsd)
+Configuration records round-trip through TOML. The workspace currently opens a sample configuration; it does not automatically load a config file yet. `Config.load(path)` resolves relative data directories against that file's parent, independent of the process working directory.
 
-trigger daily at where im at itd be 23:00:00
+```toml
+[[profiles]]
+id = "main"
+name = "Main account"
+data_dir = "browser-data/main"
+directory = "Default"
 
-action Start a program
+[[tasks]]
+id = "endfield-main"
+name = "Endfield — Main account"
+automation_id = "endfield"
+profile_id = "main"
 
-find the program at `.venv/Scripts/akef-signin.exe`
+[[schedules]]
+id = "evening"
+name = "Evening sign-in"
+task_id = "endfield-main"
+kind = "daily"
+at = "23:00"
+```
 
-select, no args required.
+The time above is an example, not a selected default. Schedules currently describe daily local times only. Saving a schedule does not register it with an operating-system scheduler.
 
-Next, find the item you just created,
+## Run the existing browser workflow
 
-go to Properties
+The standalone sign-in workflow still runs independently of the mock workspace and its configuration:
 
-check settings, **"Run task ASAP after a scheduled start is missed"** turn that on
+```powershell
+uv run playwright install chromium
+uv run playwright-demo --manual-login
+uv run playwright-demo --unattended
+```
 
-check Conditions, turn off start if only AC if you want.
+`--manual-login` opens a browser for authentication. `--unattended` claims headlessly and exits nonzero if login is required. The flags are mutually exclusive. Ctrl+C cleans up and returns exit code 130.
 
-done!
+The legacy workflow uses the project's `chrome-data-dir` and its default Chrome profile. Its existing `LDA_CHROME_DATA_DIR` environment override selects the parent directory under which `chrome-data-dir` is stored. The new Profile records are not connected to this workflow yet.
 
-### setup account
+### Windows Task Scheduler
 
-now run that program first to login manually
+For an existing manual setup, choose the schedule explicitly and use:
 
-then you are set
+- Program: the absolute path to `.venv\Scripts\akef-signin.exe`.
+- Arguments: `--unattended`.
 
-> [!NOTE]
-> to reload the bin after a change, do `uv sync`
+This Windows entry point does not allocate a console window. When no console stream is available, logs go to `%LOCALAPPDATA%\endfield-helper\logs\signin.log`. Launch the login flow manually before scheduling unattended claims.
 
-### fuck shit ass
+Keep the checkout and virtual environment at a stable location. After moving the project, run `uv sync` and update the scheduled action's executable path. Choose missed-run, wake, battery, and retry settings yourself; the setup workspace does not manage them yet.
 
-sometimes taskschd Just Breaks. restart or relog (Win + L)
+## Development
 
-## copyright
+- `config.py`: TOML parsing and reference validation.
+- `tasks.py`: profile/task/schedule records, automation interface, and app model.
+- `indexing.py`: shared ID lookups and reference validation for config and runtime.
+- `mocks.py`: simulated automation behavior.
+- `app.py`: application shell.
+- `pages.py`: independent tab classes and their interactions.
+- `signin.py`: the existing Playwright workflow.
 
-icon is 100% arknights endfield. else check the files
+Local experiments live in the ignored `random shit/` directory.
+
+## Copyright
+
+Project code is dual-licensed under MIT or Apache-2.0; see `LICENSE`.
+The Arknights: Endfield icon is a third-party asset excluded from those licenses.
