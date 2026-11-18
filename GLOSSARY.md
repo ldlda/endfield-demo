@@ -15,3 +15,7 @@ _Avoid_: Session, automation (when referring to a configured task)
 
 **Schedule**: A recurring time at which one task should run. Multiple schedules can target the same task; a configured schedule does not imply that an operating-system task has been registered.
 _Avoid_: Timer, trigger (when referring to the whole schedule)
+
+**Catch-up**: One run when execution becomes available after one or more scheduled starts were missed.
+
+**Retry policy**: A limit on additional attempts after failure and the delay between those attempts.

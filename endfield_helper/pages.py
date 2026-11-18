@@ -267,8 +267,20 @@ class SchedulePage(TabPane):
             if not self.config.schedules:
                 yield Label("No schedules configured. Tasks can still be run manually.")
             for schedule in self.config.schedules:
+                retry = (
+                    f"{schedule.retry.count} retries, {schedule.retry.delay_seconds}s apart"
+                    if schedule.retry is not None
+                    else "No retries"
+                )
+                catch_up = (
+                    "Run once after a missed start"
+                    if schedule.catch_up
+                    else "Skip missed starts"
+                )
                 yield Static(
-                    f"{schedule.name}: {schedule.task_id} · daily at {schedule.at.isoformat()} (local time)",
+                    f"{schedule.name}: {schedule.task_id}\n"
+                    f"Daily at {schedule.timing.at.isoformat()} (local time)\n"
+                    f"{catch_up} · {retry}",
                     markup=False,
                 )
 

@@ -46,7 +46,8 @@ class Config(BaseModel):
 
     def as_toml(self) -> str:
         """Serialize paths and times as strings supported by TOML."""
-        return tomlkit.dumps(self.model_dump(mode="json"))
+        # TOML has no null: absence represents optional policies such as retry.
+        return tomlkit.dumps(self.model_dump(mode="json", exclude_none=True))
 
     @classmethod
     def from_toml(cls, toml_string: str) -> Self:

@@ -40,11 +40,20 @@ profile_id = "main"
 id = "evening"
 name = "Evening sign-in"
 task_id = "endfield-main"
+catch_up = true
+
+[schedules.timing]
 kind = "daily"
-at = "23:00"
+at = "23:00:10"
+
+[schedules.retry]
+count = 47
+delay_seconds = 1800
 ```
 
-The time above is an example, not a selected default. Schedules currently describe daily local times only. Saving a schedule does not register it with an operating-system scheduler.
+The time and retry values above are examples, not selected defaults. A schedule requires an explicit daily local time and catch-up choice. Catch-up means one run when available after missing one or more scheduled runs. Omit the retry section to wait for the next scheduled run after failure; otherwise, count is the number of additional attempts, with a positive whole-second delay between them.
+
+Saving a schedule does not register it with an operating-system scheduler. Execution of these policies is deferred to the Windows/systemd integrations. Existing flat schedule records must move `kind` and `at` under `timing` and explicitly choose `catch_up`.
 
 ## Run the existing browser workflow
 
