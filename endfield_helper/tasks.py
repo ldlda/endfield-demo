@@ -1,6 +1,8 @@
 """Serializable task records and async automation actions shared by all callers."""
 
 from abc import ABC, abstractmethod
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import time
 from enum import StrEnum
 from pathlib import Path
@@ -23,7 +25,22 @@ class Profile(BaseModel):
     id: str = Field(min_length=1)
     name: str = Field(min_length=1)
     data_dir: Path
-    directory: str = "Default"
+    directory: str = Field(default="Default", min_length=1)
+
+    @field_validator("data_dir", mode="before")
+    @classmethod
+    def nonempty_data_dir(cls, value: object) -> object:
+        """An empty string must not silently become the current directory."""
+        if isinstance(value, str) and not value.strip():
+            raise ValueError("Choose a browser data directory")
+        return value
+
+    @field_validator("directory")
+    @classmethod
+    def nonempty_directory(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("Choose a Chrome profile directory")
+        return value
 
     @classmethod
     def default(cls) -> Self:
@@ -130,12 +147,50 @@ class AppModel:
         # Keep the supplied config list coherent with edits made through actions.
         # This is in-memory state only; no action writes the configuration file.
         self._task_records = tasks
+        self._profile_records = profiles
+        self._active_profiles: dict[str, int] = {}
         self.automations = dict(automations)
         for task in self.tasks.values():
             if task.automation_id not in self.automations:
                 raise ValueError(
                     f"Unknown automation for task {task.id}: {task.automation_id}"
                 )
+
+    def create_profile(self, profile: Profile) -> None:
+        """Add an identity's settings without creating any browser files."""
+        if profile.id in self.profiles:
+            raise ValueError(f"Duplicate profile ID: {profile.id}")
+        self._profile_records.append(profile)
+        self.profiles[profile.id] = profile
+
+    def update_profile(self, profile: Profile) -> None:
+        """Keep task links stable and reject edits while this identity is in use."""
+        if profile.id not in self.profiles:
+            raise ValueError(f"Unknown profile: {profile.id}")
+        if self._active_profiles.get(profile.id, 0):
+            raise ValueError(
+                "Profile is in use. Finish or cancel its action before editing."
+            )
+        position = next(
+            index
+            for index, record in enumerate(self._profile_records)
+            if record.id == profile.id
+        )
+        self._profile_records[position] = profile
+        self.profiles[profile.id] = profile
+
+    @contextmanager
+    def _using_profile(self, profile_id: str) -> Iterator[None]:
+        """Prevent identity edits until every action using it finishes or cancels."""
+        self._active_profiles[profile_id] = self._active_profiles.get(profile_id, 0) + 1
+        try:
+            yield
+        finally:
+            remaining = self._active_profiles[profile_id] - 1
+            if remaining:
+                self._active_profiles[profile_id] = remaining
+            else:
+                del self._active_profiles[profile_id]
 
     def _validate_task(self, task: Task) -> None:
         """Check a proposed edit before changing either records or lookups."""
@@ -173,8 +228,10 @@ class AppModel:
 
     async def claim(self, task_id: str) -> ClaimResult:
         automation, profile = self._resolve(task_id)
-        return await automation.claim(profile)
+        with self._using_profile(profile.id):
+            return await automation.claim(profile)
 
     async def login(self, task_id: str) -> None:
         automation, profile = self._resolve(task_id)
-        await automation.login(profile)
+        with self._using_profile(profile.id):
+            await automation.login(profile)

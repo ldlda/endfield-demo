@@ -2,6 +2,7 @@
 
 from typing import ClassVar
 
+from textual import on
 from textual.app import App, ComposeResult
 from textual.binding import BindingType
 from textual.widgets import Footer, Header, TabbedContent
@@ -13,6 +14,7 @@ from endfield_helper.ui.components.mock_controls import mock_controls_for
 from endfield_helper.ui.pages import (
     AboutPage,
     InfoPage,
+    ProfilesPage,
     SchedulePage,
     SettingsPage,
     TasksPage,
@@ -39,10 +41,19 @@ class MyApp(App):
         yield Footer()
         with TabbedContent(initial="tasks_tab"):
             yield TasksPage(self.model, controls_factory=mock_controls_for)
+            yield ProfilesPage(self.model)
             yield InfoPage(self.config)
             yield SettingsPage()
             yield SchedulePage(self.config)
             yield AboutPage()
+
+    @on(ProfilesPage.Changed)
+    def profile_changed(self, event: ProfilesPage.Changed) -> None:
+        """Route identity changes; each page still owns its presentation."""
+        self.query_one(TasksPage).profile_changed(
+            event.profile_id, event.storage_changed
+        )
+        event.stop()
 
 
 def main() -> None:

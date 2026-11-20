@@ -4,6 +4,7 @@ import asyncio
 from collections.abc import Callable
 from functools import partial
 
+from rich.text import Text
 from textual import on, work
 from textual.app import ComposeResult
 from textual.containers import Container, Horizontal, VerticalScroll
@@ -77,7 +78,7 @@ class TasksPage(TabPane):
             yield Button("Edit task", id="edit-task")
         with Horizontal(id="workspace"):
             yield OptionList(
-                *(Option(t.name, id=t.id) for t in self.model.tasks.values()),
+                *(Option(Text(t.name), id=t.id) for t in self.model.tasks.values()),
                 id="task-list",
             )
             with VerticalScroll(id="details"):
@@ -131,7 +132,7 @@ class TasksPage(TabPane):
         if task is None:
             self.query_one("#task-title", Static).update("No tasks yet")
             self.query_one("#profile-detail", Static).update(
-                "Add a task and its profile to the configuration to get started."
+                "Choose Add task to configure an automation. Create a profile in Profiles first if needed."
             )
             message = "No task selected."
             needs_login = False
@@ -153,6 +154,15 @@ class TasksPage(TabPane):
             "primary" if needs_login else "default"
         )
         self.set_busy(self.busy)
+
+    def profile_changed(self, profile_id: str, storage_changed: bool) -> None:
+        """Refresh labels and discard results obtained with different storage."""
+        if storage_changed:
+            for task in self.model.tasks.values():
+                if task.profile_id == profile_id:
+                    self.status_by_task.pop(task.id, None)
+                    self.results_by_task.pop(task.id, None)
+        self.show_task()
 
     def set_busy(self, busy: bool) -> None:
         self.busy = busy
@@ -191,7 +201,9 @@ class TasksPage(TabPane):
             return
         options = self.query_one("#task-list", OptionList)
         options.clear_options()
-        options.add_options(Option(t.name, id=t.id) for t in self.model.tasks.values())
+        options.add_options(
+            Option(Text(t.name), id=t.id) for t in self.model.tasks.values()
+        )
         options.highlighted = list(self.model.tasks).index(task.id)
         self.selected_task_id = task.id
         self.status_by_task.pop(task.id, None)

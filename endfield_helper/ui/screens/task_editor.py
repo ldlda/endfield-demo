@@ -59,7 +59,7 @@ class TaskEditor(ModalScreen[Task | None]):
                 id="task-profile",
             )
             yield Static(
-                "Create a profile before adding a task."
+                "Create a profile in the Profiles tab before adding a task."
                 if not self.model.profiles
                 else "",
                 id="form-error",

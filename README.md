@@ -9,9 +9,11 @@ uv sync
 uv run endfield-helper
 ```
 
-The workspace currently uses **mock automation**. Add/edit task forms let you choose a name, automation, and saved profile. New tasks require explicit automation and profile choices. Edits update the in-memory configuration, keep task IDs stable, and are discarded when the app closes.
+The workspace currently uses **mock automation**. The Profiles tab supports adding and editing saved browser identities: name, browser data directory, and Chrome profile directory. Its forms only change settings; they do not create or move browser files. Renaming preserves profile IDs and existing task links. Changing browser paths selects different login data, and profiles cannot be edited while an action is using them.
 
-Select a task in the sidebar to see its actions and optional automation controls. Mock tasks display a scenario dropdown; automations without extra controls display no such widget. Run now, Log in, and Cancel exercise the UI without opening a browser, claiming rewards, or registering scheduled tasks. Profile editing, schedule editing, configuration saving, and scheduler integration are still to come.
+Add/edit task forms let you choose a name, automation, and saved profile. New tasks require explicit automation and profile choices. Profile and task edits update the in-memory configuration, keep IDs stable, and are discarded when the app closes.
+
+Select a task in the sidebar to see its actions and optional automation controls. Mock tasks display a scenario dropdown; automations without extra controls display no such widget. Run now, Log in, and Cancel exercise the UI without opening a browser, claiming rewards, or registering scheduled tasks. Schedule editing, configuration saving, and scheduler integration are still to come.
 
 You can also launch it with `uv run python -m endfield_helper.ui.app`.
 

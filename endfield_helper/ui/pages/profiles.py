@@ -1,0 +1,155 @@
+"""Saved browser identities and their in-memory editing flow."""
+
+from rich.text import Text
+from textual import on
+from textual.app import ComposeResult
+from textual.containers import Horizontal, VerticalScroll
+from textual.events import Resize
+from textual.message import Message
+from textual.widgets import Button, Label, OptionList, Static, TabPane
+from textual.widgets.option_list import Option
+
+from endfield_helper.tasks import AppModel, Profile
+from endfield_helper.ui.screens.profile_editor import ProfileEditor
+
+
+class ProfilesPage(TabPane):
+    """Select saved identities and edit them through model actions."""
+
+    DEFAULT_CSS = """
+    #profile-notice { color: $text-muted; margin-bottom: 1; }
+    #profile-toolbar { height: auto; margin-bottom: 1; }
+    #profile-toolbar Button { margin-right: 1; }
+    #profile-workspace { height: 1fr; }
+    #profile-list { width: 34; max-width: 40%; height: 1fr; margin-right: 2; }
+    #profile-details { width: 1fr; height: 1fr; }
+    #profile-title { text-style: bold; margin-bottom: 1; }
+    #profile-settings, #profile-usage { height: auto; margin-bottom: 1; }
+    #profile-status { height: auto; color: $text-muted; }
+    OptionList { scrollbar-gutter: stable; }
+    ProfilesPage.compact #profile-workspace { layout: vertical; }
+    ProfilesPage.compact #profile-list {
+        width: 100%; max-width: 100%; height: 3; margin: 0 0 1 0;
+    }
+    """
+
+    class Changed(Message):
+        """Tell the shell which task results may now describe an old identity."""
+
+        def __init__(self, profile_id: str, storage_changed: bool) -> None:
+            super().__init__()
+            self.profile_id = profile_id
+            self.storage_changed = storage_changed
+
+    def __init__(self, model: AppModel) -> None:
+        super().__init__("Profiles", id="profiles_tab")
+        self.model = model
+        self.selected_profile_id: str | None = next(iter(model.profiles), None)
+
+    def compose(self) -> ComposeResult:
+        yield Label("Changes stay in memory for this session.", id="profile-notice")
+        with Horizontal(id="profile-toolbar"):
+            yield Button("Add profile", variant="primary", id="add-profile")
+            yield Button("Edit profile", id="edit-profile")
+        with Horizontal(id="profile-workspace"):
+            yield OptionList(id="profile-list")
+            with VerticalScroll(id="profile-details"):
+                yield Static(id="profile-title", markup=False)
+                yield Static(id="profile-settings", markup=False)
+                yield Static(id="profile-usage", markup=False)
+                yield Static("", id="profile-status", markup=False)
+
+    def on_mount(self) -> None:
+        self.refresh_profiles()
+
+    def on_show(self) -> None:
+        if self.is_mounted:
+            self.refresh_profiles()
+
+    def on_resize(self, event: Resize) -> None:
+        self.set_class(event.size.width < 78, "compact")
+
+    def refresh_profiles(self) -> None:
+        """Refresh names and task usage without deriving identity from a label."""
+        if self.selected_profile_id not in self.model.profiles:
+            self.selected_profile_id = next(iter(self.model.profiles), None)
+        options = self.query_one("#profile-list", OptionList)
+        options.clear_options()
+        options.add_options(
+            Option(Text(profile.name), id=profile.id)
+            for profile in self.model.profiles.values()
+        )
+        if self.selected_profile_id is not None:
+            options.highlighted = list(self.model.profiles).index(
+                self.selected_profile_id
+            )
+        self.show_profile()
+
+    def show_profile(self) -> None:
+        profile_id = self.selected_profile_id
+        profile = (
+            self.model.profiles.get(profile_id) if profile_id is not None else None
+        )
+        if profile is None:
+            title = "No profiles yet"
+            settings = "Choose Add profile to describe an account's browser identity."
+            usage = ""
+        else:
+            title = profile.name
+            settings = f"Data directory: {profile.data_dir}\nChrome profile: {profile.directory}"
+            tasks = [
+                task.name
+                for task in self.model.tasks.values()
+                if task.profile_id == profile.id
+            ]
+            usage = (
+                "Used by: " + ", ".join(tasks)
+                if tasks
+                else "Not used by any tasks yet."
+            )
+        self.query_one("#profile-title", Static).update(title)
+        self.query_one("#profile-settings", Static).update(settings)
+        self.query_one("#profile-usage", Static).update(usage)
+        self.query_one("#edit-profile", Button).disabled = profile is None
+
+    @on(OptionList.OptionHighlighted, "#profile-list")
+    def select_profile(self, event: OptionList.OptionHighlighted) -> None:
+        event.stop()
+        # Ignore intermediate highlights emitted while rebuilding the list.
+        if event.option_index == event.option_list.highlighted:
+            self.selected_profile_id = event.option.id
+            self.show_profile()
+
+    def profile_saved(
+        self, profile: Profile | None, *, previous: Profile | None
+    ) -> None:
+        if profile is None:
+            return
+        storage_changed = previous is not None and (
+            previous.data_dir != profile.data_dir
+            or previous.directory != profile.directory
+        )
+        self.selected_profile_id = profile.id
+        self.refresh_profiles()
+        self.query_one("#profile-status", Static).update(
+            "Profile saved for this session."
+        )
+        self.post_message(self.Changed(profile.id, storage_changed))
+
+    @on(Button.Pressed)
+    def handle_action(self, event: Button.Pressed) -> None:
+        if event.button.id not in {"add-profile", "edit-profile"}:
+            return
+        event.stop()
+        profile_id = self.selected_profile_id
+        previous = (
+            self.model.profiles.get(profile_id) if profile_id is not None else None
+        )
+        if event.button.id == "add-profile":
+            previous = None
+        elif previous is None:
+            return
+        self.app.push_screen(
+            ProfileEditor(self.model, previous),
+            lambda saved: self.profile_saved(saved, previous=previous),
+        )
