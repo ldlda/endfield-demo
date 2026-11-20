@@ -6,16 +6,17 @@ from textual.app import App, ComposeResult
 from textual.binding import BindingType
 from textual.widgets import Footer, Header, TabbedContent
 
+from endfield_helper.automations.mock import demo_model
 from endfield_helper.config import Config
-from endfield_helper.mocks import demo_model
-from endfield_helper.pages import (
+from endfield_helper.tasks import AppModel
+from endfield_helper.ui.components.mock_controls import mock_controls_for
+from endfield_helper.ui.pages import (
     AboutPage,
     InfoPage,
     SchedulePage,
     SettingsPage,
     TasksPage,
 )
-from endfield_helper.tasks import AppModel
 
 
 class MyApp(App):
@@ -34,10 +35,10 @@ class MyApp(App):
         self.model = model if model is not None else demo_model(self.config)
 
     def compose(self) -> ComposeResult:
-        yield Header()
+        yield Header(show_clock=True)
         yield Footer()
         with TabbedContent(initial="tasks_tab"):
-            yield TasksPage(self.model)
+            yield TasksPage(self.model, controls_factory=mock_controls_for)
             yield InfoPage(self.config)
             yield SettingsPage()
             yield SchedulePage(self.config)

@@ -127,12 +127,44 @@ class AppModel:
         records = index_workspace(profiles, tasks)
         self.profiles = records.profiles
         self.tasks = records.tasks
+        # Keep the supplied config list coherent with edits made through actions.
+        # This is in-memory state only; no action writes the configuration file.
+        self._task_records = tasks
         self.automations = dict(automations)
         for task in self.tasks.values():
             if task.automation_id not in self.automations:
                 raise ValueError(
                     f"Unknown automation for task {task.id}: {task.automation_id}"
                 )
+
+    def _validate_task(self, task: Task) -> None:
+        """Check a proposed edit before changing either records or lookups."""
+        index_workspace(self.profiles.values(), [task])
+        if task.automation_id not in self.automations:
+            raise ValueError(
+                f"Unknown automation for task {task.id}: {task.automation_id}"
+            )
+
+    def create_task(self, task: Task) -> None:
+        """Add a task without silently replacing an existing ID."""
+        if task.id in self.tasks:
+            raise ValueError(f"Duplicate task ID: {task.id}")
+        self._validate_task(task)
+        self._task_records.append(task)
+        self.tasks[task.id] = task
+
+    def update_task(self, task: Task) -> None:
+        """Replace a task's settings while preserving its scheduling identity."""
+        if task.id not in self.tasks:
+            raise ValueError(f"Unknown task: {task.id}")
+        self._validate_task(task)
+        position = next(
+            index
+            for index, record in enumerate(self._task_records)
+            if record.id == task.id
+        )
+        self._task_records[position] = task
+        self.tasks[task.id] = task
 
     def _resolve(self, task_id: str) -> tuple[Automation, Profile]:
         """Look up behavior and identity using stable IDs, never display labels."""

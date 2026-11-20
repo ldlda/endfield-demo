@@ -9,9 +9,11 @@ uv sync
 uv run endfield-helper
 ```
 
-The workspace currently uses **mock automation**. Run now, Log in, Cancel, and the scenario selector exercise the UI without opening a browser, claiming rewards, or registering scheduled tasks. State resets when the app closes. Settings and scheduler integration are still placeholders.
+The workspace currently uses **mock automation**. Add/edit task forms let you choose a name, automation, and saved profile. New tasks require explicit automation and profile choices. Edits update the in-memory configuration, keep task IDs stable, and are discarded when the app closes.
 
-You can also launch it with `uv run python -m endfield_helper.app`.
+Select a task in the sidebar to see its actions and optional automation controls. Mock tasks display a scenario dropdown; automations without extra controls display no such widget. Run now, Log in, and Cancel exercise the UI without opening a browser, claiming rewards, or registering scheduled tasks. Profile editing, schedule editing, configuration saving, and scheduler integration are still to come.
+
+You can also launch it with `uv run python -m endfield_helper.ui.app`.
 
 ## Configuration model
 
@@ -85,9 +87,11 @@ Keep the checkout and virtual environment at a stable location. After moving the
 - `config.py`: TOML parsing and reference validation.
 - `tasks.py`: profile/task/schedule records, automation interface, and app model.
 - `indexing.py`: shared ID lookups and reference validation for config and runtime.
-- `mocks.py`: simulated automation behavior.
-- `app.py`: application shell.
-- `pages.py`: independent tab classes and their interactions.
+- `automations/mock.py`: simulated automation behavior.
+- `ui/app.py`: application shell.
+- `ui/pages/`: one module per tab and its interactions.
+- `ui/screens/`: dialogs and whole-screen interaction flows.
+- `ui/components/`: optional automation controls supplied by the UI; automation implementations do not import Textual.
 - `signin.py`: the existing Playwright workflow.
 
 Local experiments live in the ignored `random shit/` directory.

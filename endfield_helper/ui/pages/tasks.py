@@ -1,30 +1,32 @@
-"""Independent tab pages. Each page owns its widgets and event handlers."""
+"""Task navigation, editing, and actions with optional automation-specific widgets."""
 
 import asyncio
+from collections.abc import Callable
+from functools import partial
 
 from textual import on, work
 from textual.app import ComposeResult
-from textual.containers import Horizontal, VerticalScroll
+from textual.containers import Container, Horizontal, VerticalScroll
 from textual.events import Resize
+from textual.widget import Widget
 from textual.widgets import (
     Button,
     Label,
-    Markdown,
     OptionList,
     RichLog,
-    Select,
     Static,
     TabPane,
 )
 from textual.widgets.option_list import Option
 
-from endfield_helper.config import Config
-from endfield_helper.mocks import MockAutomation, MockScenario
-from endfield_helper.tasks import AppModel, ClaimResult
+from endfield_helper.tasks import AppModel, Automation, ClaimResult, Task
+from endfield_helper.ui.screens.task_editor import TaskEditor
+
+type ControlsFactory = Callable[[Automation, Callable[[], None]], Widget | None]
 
 
 class TasksPage(TabPane):
-    """Own task selection, action workers, and the mock scenario controls.
+    """Own task selection, editing, action workers, and optional automation controls.
 
     Workers belong to this page. Switching tabs leaves them running; removing
     the page or exiting the app cancels them through Textual's worker manager.
@@ -36,11 +38,13 @@ class TasksPage(TabPane):
     #details { width: 1fr; height: 1fr; }
     #task-title { text-style: bold; margin-bottom: 1; }
     #profile-detail { color: $text-muted; margin-bottom: 1; }
-    #scenario { width: 1fr; margin-bottom: 1; }
+    #task-toolbar { height: auto; margin-bottom: 1; }
+    #task-toolbar Button { margin-right: 1; }
+    #automation-controls { height: auto; }
     #actions { height: auto; margin-bottom: 1; }
     #actions Button { width: 1fr; min-width: 8; margin-right: 1; }
-    #status { height: 4; margin-bottom: 1; overflow-y: auto; }
-    #activity { height: 1fr; min-height: 3; border: solid $border; }
+    #status { height: 2; margin-bottom: 1; overflow-y: auto; }
+    #activity { height: 1fr; min-height: 5; border: solid $border; }
     OptionList, RichLog { scrollbar-gutter: stable; }
     .notice { color: $text-muted; margin-bottom: 1; }
     TasksPage.compact #workspace { layout: vertical; overflow-y: auto; }
@@ -52,9 +56,12 @@ class TasksPage(TabPane):
     }
     """
 
-    def __init__(self, model: AppModel):
+    def __init__(
+        self, model: AppModel, controls_factory: ControlsFactory | None = None
+    ):
         super().__init__("Tasks", id="tasks_tab")
         self.model = model
+        self.controls_factory = controls_factory
         self.selected_task_id: str | None = next(iter(model.tasks), None)
         self.busy = False
         self.status_by_task: dict[str, str] = {}
@@ -62,9 +69,12 @@ class TasksPage(TabPane):
 
     def compose(self) -> ComposeResult:
         yield Label(
-            "Mock actions only. Nothing is saved or scheduled.",
+            "Changes stay in memory for this session.",
             classes="notice",
         )
+        with Horizontal(id="task-toolbar"):
+            yield Button("Add task", variant="primary", id="add-task")
+            yield Button("Edit task", id="edit-task")
         with Horizontal(id="workspace"):
             yield OptionList(
                 *(Option(t.name, id=t.id) for t in self.model.tasks.values()),
@@ -78,27 +88,37 @@ class TasksPage(TabPane):
                     yield Button("Cancel", id="cancel", disabled=True)
                 yield Static("Select a task to get started.", id="status", markup=False)
                 yield Static(id="profile-detail", markup=False)
-                yield Label("Mock scenario", id="scenario-label")
-                yield Select(
-                    [
-                        ("Login required", MockScenario.LOGIN_REQUIRED),
-                        ("Successful claim", MockScenario.SUCCESS),
-                        ("Already claimed", MockScenario.ALREADY_CLAIMED),
-                        ("Connection failure", MockScenario.CONNECTION_ERROR),
-                    ],
-                    value=MockScenario.LOGIN_REQUIRED,
-                    allow_blank=False,
-                    id="scenario",
-                )
+                yield Container(id="automation-controls")
                 yield RichLog(id="activity", wrap=True, markup=False)
 
     def on_mount(self) -> None:
-        has_mocks = any(
-            isinstance(a, MockAutomation) for a in self.model.automations.values()
-        )
-        self.query_one("#scenario").display = has_mocks
-        self.query_one("#scenario-label").display = has_mocks
         self.show_task()
+        self.refresh_controls()
+
+    @work(group="automation-controls", exclusive=True)
+    async def refresh_controls(self) -> None:
+        """Mount an optional widget for the selected automation, if supplied."""
+        container = self.query_one("#automation-controls", Container)
+        await container.remove_children()
+        task_id = self.selected_task_id
+        task = self.model.tasks.get(task_id) if task_id is not None else None
+        if task is None or self.controls_factory is None:
+            return
+        controls = self.controls_factory(
+            self.model.automations[task.automation_id],
+            partial(self.controls_changed, task.automation_id),
+        )
+        if controls is not None:
+            await container.mount(controls)
+
+    def controls_changed(self, automation_id: str) -> None:
+        """Discard stale results only for the automation whose settings changed."""
+        for task in self.model.tasks.values():
+            if task.automation_id == automation_id:
+                self.status_by_task.pop(task.id, None)
+                self.results_by_task.pop(task.id, None)
+        self.show_task()
+        self.report("Options updated. Run now to try them.")
 
     def on_resize(self, event: Resize) -> None:
         """Stack the list above details when two columns would crowd the buttons."""
@@ -136,9 +156,11 @@ class TasksPage(TabPane):
 
     def set_busy(self, busy: bool) -> None:
         self.busy = busy
-        for selector in ("#run", "#login", "#scenario", "#task-list"):
+        for selector in ("#run", "#login", "#edit-task", "#task-list"):
             self.query_one(selector).disabled = busy or self.selected_task_id is None
         self.query_one("#cancel", Button).disabled = not busy
+        self.query_one("#add-task", Button).disabled = busy
+        self.query_one("#automation-controls").disabled = busy
 
     def report(self, message: str) -> None:
         self.query_one("#status", Static).update(message)
@@ -152,31 +174,47 @@ class TasksPage(TabPane):
 
     @on(OptionList.OptionHighlighted, "#task-list")
     def select_task(self, event: OptionList.OptionHighlighted) -> None:
+        event.stop()
+        # Rebuilding options emits intermediate highlights. Only follow the
+        # latest selection, so saving a new task does not jump back to row one.
+        if event.option_index != event.option_list.highlighted:
+            return
+        if self.selected_task_id == event.option.id:
+            return
         self.selected_task_id = event.option.id
         self.show_task()
-        event.stop()
+        self.refresh_controls()
 
-    @on(Select.Changed, "#scenario")
-    def change_scenario(self, event: Select.Changed) -> None:
-        # Scenario selection belongs only to this demo, not the automation interface.
-        scenario = event.value
-        if not isinstance(scenario, MockScenario):
+    def task_saved(self, task: Task | None) -> None:
+        """Refresh selection after the editor changes the shared in-memory model."""
+        if task is None:
             return
-        for automation in self.model.automations.values():
-            if isinstance(automation, MockAutomation):
-                automation.reset(scenario)
-        self.status_by_task.clear()
-        self.results_by_task.clear()
+        options = self.query_one("#task-list", OptionList)
+        options.clear_options()
+        options.add_options(Option(t.name, id=t.id) for t in self.model.tasks.values())
+        options.highlighted = list(self.model.tasks).index(task.id)
+        self.selected_task_id = task.id
+        self.status_by_task.pop(task.id, None)
+        self.results_by_task.pop(task.id, None)
         self.show_task()
-        self.report("Scenario reset. Run now to try it.")
-        event.stop()
+        self.report("Task saved for this session.")
+        self.refresh_controls()
 
     @on(Button.Pressed)
     def handle_action(self, event: Button.Pressed) -> None:
-        if event.button.id not in {"run", "login", "cancel"}:
+        if event.button.id not in {"run", "login", "cancel", "add-task", "edit-task"}:
             return
         event.stop()
         task_id = self.selected_task_id
+        if event.button.id in {"add-task", "edit-task"} and not self.busy:
+            task = self.model.tasks.get(task_id) if task_id is not None else None
+            self.app.push_screen(
+                TaskEditor(
+                    self.model, task if event.button.id == "edit-task" else None
+                ),
+                self.task_saved,
+            )
+            return
         if event.button.id == "cancel":
             self.workers.cancel_group(self, "task-action")
         elif (
@@ -193,7 +231,7 @@ class TasksPage(TabPane):
         """Keep the UI responsive; Textual cancels workers when the app exits."""
         try:
             if login:
-                self.report("Simulating login… No browser will open.")
+                self.report("Starting login…")
                 await self.model.login(task_id)
                 self.report("Login completed. Retrying the claim…")
             else:
@@ -218,81 +256,3 @@ class TasksPage(TabPane):
             self.report(f"Could not complete the action: {error}")
         finally:
             self.set_busy(False)
-
-
-class InfoPage(TabPane):
-    """Display configuration without depending on the task page."""
-
-    def __init__(self, config: Config):
-        super().__init__("Info", id="info_tab")
-        self.config = config
-
-    def compose(self) -> ComposeResult:
-        with VerticalScroll():
-            yield Static(
-                f"{len(self.config.profiles)} profiles · {len(self.config.tasks)} tasks · "
-                f"{len(self.config.schedules)} configured schedules",
-                markup=False,
-            )
-            for profile in self.config.profiles:
-                yield Static(
-                    f"\n{profile.name} · ID: {profile.id}\n"
-                    f"Data directory: {profile.data_dir}\nChrome profile: {profile.directory}",
-                    markup=False,
-                )
-
-
-class SettingsPage(TabPane):
-    """Placeholder for configuration editing."""
-
-    def __init__(self):
-        super().__init__("Settings", id="settings_tab")
-
-    def compose(self) -> ComposeResult:
-        yield Label("Configuration editing will come after the task flow.")
-
-
-class SchedulePage(TabPane):
-    """Placeholder for inspecting and configuring schedules."""
-
-    def __init__(self, config: Config):
-        super().__init__("Schedule", id="schedule_tab")
-        self.config = config
-
-    def compose(self) -> ComposeResult:
-        with VerticalScroll():
-            yield Label(
-                "No scheduler connected. Configured schedules are not registered with Windows."
-            )
-            if not self.config.schedules:
-                yield Label("No schedules configured. Tasks can still be run manually.")
-            for schedule in self.config.schedules:
-                retry = (
-                    f"{schedule.retry.count} retries, {schedule.retry.delay_seconds}s apart"
-                    if schedule.retry is not None
-                    else "No retries"
-                )
-                catch_up = (
-                    "Run once after a missed start"
-                    if schedule.catch_up
-                    else "Skip missed starts"
-                )
-                yield Static(
-                    f"{schedule.name}: {schedule.task_id}\n"
-                    f"Daily at {schedule.timing.at.isoformat()} (local time)\n"
-                    f"{catch_up} · {retry}",
-                    markup=False,
-                )
-
-
-class AboutPage(TabPane):
-    """Own the tool's introductory content."""
-
-    def __init__(self):
-        super().__init__("About", id="about_tab")
-
-    def compose(self) -> ComposeResult:
-        yield Markdown(
-            "# Endfield Helper\n\nA setup tool for browser sign-in jobs."
-            "\n\nThis workspace uses in-memory mock actions."
-        )
