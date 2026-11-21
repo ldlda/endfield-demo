@@ -1,0 +1,30 @@
+# Copy to config.toml and customize the profile and schedule.
+# Browser data paths are relative to this file.
+# Schedules are displayed in the TUI and do not register OS tasks yet.
+
+[[profiles]]
+id = "main"
+name = "Main account"
+data_dir = "browser-data/main"
+directory = "Default"
+
+[[tasks]]
+id = "endfield-main"
+name = "Endfield — Main account"
+automation_id = "endfield"
+profile_id = "main"
+
+[[schedules]]
+id = "evening"
+name = "Evening sign-in"
+task_id = "endfield-main"
+catch_up = true
+
+[schedules.timing]
+kind = "daily"
+at = "23:00:10"
+
+# Remove this section to disable retries.
+[schedules.retry]
+count = 47
+delay_seconds = 1800

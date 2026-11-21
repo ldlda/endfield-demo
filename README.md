@@ -25,37 +25,15 @@ You can also launch it with `uv run python -m endfield_helper.ui.app`.
 
 Profiles contain the browser settings Endfield needs today. The automation interprets those settings; the UI never chooses a different identity implicitly.
 
-Configuration records round-trip through TOML. The workspace currently opens a sample configuration; it does not automatically load a config file yet. `Config.load(path)` resolves relative data directories against that file's parent, independent of the process working directory.
+Launch with `uv run endfield-helper --config path/to/config.toml` to load your profiles, tasks, and schedules. Relative profile data directories resolve against the TOML file’s parent. Launch without `--config` to open the sample workspace. Edits made in the TUI still last only for the session.
 
-```toml
-[[profiles]]
-id = "main"
-name = "Main account"
-data_dir = "browser-data/main"
-directory = "Default"
+Try the checked-in [example config](config.example.toml) directly, or copy it to customize your own.
 
-[[tasks]]
-id = "endfield-main"
-name = "Endfield — Main account"
-automation_id = "endfield"
-profile_id = "main"
-
-[[schedules]]
-id = "evening"
-name = "Evening sign-in"
-task_id = "endfield-main"
-catch_up = true
-
-[schedules.timing]
-kind = "daily"
-at = "23:00:10"
-
-[schedules.retry]
-count = 47
-delay_seconds = 1800
+```powershell
+uv run endfield-helper --config config.example.toml
 ```
 
-The time and retry values above are examples, not selected defaults. A schedule requires an explicit daily local time and catch-up choice. Catch-up means one run when available after missing one or more scheduled runs. Omit the retry section to wait for the next scheduled run after failure; otherwise, count is the number of additional attempts, with a positive whole-second delay between them.
+The time and retry values in the example are examples, not selected defaults. A schedule requires an explicit daily local time and catch-up choice. Catch-up means one run when available after missing one or more scheduled runs. Omit the retry section to wait for the next scheduled run after failure; otherwise, count is the number of additional attempts, with a positive whole-second delay between them.
 
 Saving a schedule does not register it with an operating-system scheduler. Execution of these policies is deferred to the Windows/systemd integrations. Existing flat schedule records must move `kind` and `at` under `timing` and explicitly choose `catch_up`.
 

@@ -1,12 +1,15 @@
 """Application shell: assemble pages around a shared model."""
 
+import argparse
 from collections.abc import Callable
+from pathlib import Path
 from typing import ClassVar
 
 from textual import on
 from textual.app import App, ComposeResult
 from textual.binding import BindingType
 from textual.widgets import Footer, Header, TabbedContent
+from tomlkit.exceptions import TOMLKitError
 
 from endfield_helper.automations.endfield import EndfieldAutomation
 from endfield_helper.automations.mock import MockAutomation, demo_model
@@ -93,12 +96,24 @@ def main() -> None:
         # the action result, and the log doesn't offer clickable actions.
         app.log.info(f"{title}: {message}")
 
-    config = Config.default()
-    model = AppModel(
-        config.profiles,
-        config.tasks,
-        {"endfield": EndfieldAutomation(report), "mock": MockAutomation()},
+    parser = argparse.ArgumentParser(description="Open the Endfield Helper workspace.")
+    parser.add_argument(
+        "--config",
+        type=Path,
+        help="Load profiles, tasks, and schedules from a TOML file.",
     )
+    args = parser.parse_args()
+
+    try:
+        config = Config.default() if args.config is None else Config.load(args.config)
+        model = AppModel(
+            config.profiles,
+            config.tasks,
+            {"endfield": EndfieldAutomation(report), "mock": MockAutomation()},
+        )
+    except (OSError, ValueError, TOMLKitError) as error:
+        parser.error(f"Could not load configuration {args.config}: {error}")
+
     app = MyApp(config=config, model=model)
     app.sub_title = "Workspace"
     app.run()
