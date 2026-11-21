@@ -243,7 +243,7 @@ class TasksPage(TabPane):
         """Keep the UI responsive; Textual cancels workers when the app exits."""
         try:
             if login:
-                self.report("Starting login…")
+                self.report("If a browser opens, sign in and close it to continue.")
                 await self.model.login(task_id)
                 self.report("Login completed. Retrying the claim…")
             else:

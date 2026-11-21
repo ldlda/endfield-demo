@@ -1,5 +1,6 @@
 """Application shell: assemble pages around a shared model."""
 
+from collections.abc import Callable
 from typing import ClassVar
 
 from textual import on
@@ -7,7 +8,8 @@ from textual.app import App, ComposeResult
 from textual.binding import BindingType
 from textual.widgets import Footer, Header, TabbedContent
 
-from endfield_helper.automations.mock import demo_model
+from endfield_helper.automations.endfield import EndfieldAutomation
+from endfield_helper.automations.mock import MockAutomation, demo_model
 from endfield_helper.config import Config
 from endfield_helper.tasks import AppModel
 from endfield_helper.ui.components.mock_controls import mock_controls_for
@@ -57,8 +59,27 @@ class MyApp(App):
 
 
 def main() -> None:
-    """Launch the mock setup workspace."""
-    MyApp().run()
+    """Launch the workspace with real and mock automations."""
+
+    async def report(
+        message: str,
+        *,
+        title: str,
+        on_clicked: Callable[[], object] | None = None,
+    ) -> None:
+        # The TUI records messages in its developer log. Task status comes from
+        # the action result, and the log doesn't offer clickable actions.
+        app.log.info(f"{title}: {message}")
+
+    config = Config.default()
+    model = AppModel(
+        config.profiles,
+        config.tasks,
+        {"endfield": EndfieldAutomation(report), "mock": MockAutomation()},
+    )
+    app = MyApp(config=config, model=model)
+    app.sub_title = "Workspace"
+    app.run()
 
 
 if __name__ == "__main__":

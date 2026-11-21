@@ -9,11 +9,11 @@ uv sync
 uv run endfield-helper
 ```
 
-The workspace currently uses **mock automation**. The Profiles tab supports adding and editing saved browser identities: name, browser data directory, and Chrome profile directory. Its forms only change settings; they do not create or move browser files. Renaming preserves profile IDs and existing task links. Changing browser paths selects different login data, and profiles cannot be edited while an action is using them.
+The workspace starts with a real Endfield task. Install Chromium with `uv run playwright install chromium` before running it. Use Log in to open the selected profile, then close the browser to retry the claim. Choose the `mock` automation when adding or editing a task to try the interface without opening a browser. The Profiles tab supports adding and editing saved browser identities: name, browser data directory, and Chrome profile directory. Its forms only change settings; they do not create or move browser files. Renaming preserves profile IDs and existing task links. Changing browser paths selects different login data, and profiles cannot be edited while an action is using them.
 
 Add/edit task forms let you choose a name, automation, and saved profile. New tasks require explicit automation and profile choices. Profile and task edits update the in-memory configuration, keep IDs stable, and are discarded when the app closes.
 
-Select a task in the sidebar to see its actions and optional automation controls. Mock tasks display a scenario dropdown; automations without extra controls display no such widget. Run now, Log in, and Cancel exercise the UI without opening a browser, claiming rewards, or registering scheduled tasks. Schedule editing, configuration saving, and scheduler integration are still to come.
+Select a task in the sidebar to see its actions and optional automation controls. Mock tasks display a scenario dropdown; automations without extra controls display no such widget. Mock tasks simulate Run now and Log in. Real Endfield tasks use the selected browser profile. Schedule editing, configuration saving, and scheduler integration are still to come.
 
 You can also launch it with `uv run python -m endfield_helper.ui.app`.
 
@@ -94,7 +94,8 @@ Keep the checkout and virtual environment at a stable location. After moving the
 - `ui/pages/`: one module per tab and its interactions.
 - `ui/screens/`: dialogs and whole-screen interaction flows.
 - `ui/components/`: optional automation controls supplied by the UI; automation implementations do not import Textual.
-- `signin.py`: the existing Playwright workflow.
+- `browser_workflow.py`: the Playwright workflow and standalone CLI.
+- `signin.py`: compatibility entry point for existing scheduled tasks.
 
 Local experiments live in the ignored `random shit/` directory.
 

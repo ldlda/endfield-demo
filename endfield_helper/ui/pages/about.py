@@ -16,5 +16,5 @@ class AboutPage(TabPane):
     def compose(self) -> ComposeResult:
         yield Markdown(
             "# Endfield Helper\n\nA setup tool for browser sign-in jobs."
-            "\n\nThis workspace uses in-memory mock actions."
+            "\n\nTasks can run Endfield or use the mock automation to try the workflow."
         )
