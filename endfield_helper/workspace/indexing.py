@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Protocol
 
 if TYPE_CHECKING:
     # Record annotations must not make the shared helper import the runtime model.
-    from endfield_helper.tasks import Profile, Schedule, Task
+    from endfield_helper.workspace import Profile, Schedule, Task
 
 
 class _Identified(Protocol):

@@ -36,20 +36,20 @@ from playwright.async_api import (
 )
 from rich.logging import RichHandler
 
-from endfield_helper.reporting import Report
-from endfield_helper.tasks import ClaimResult, Profile
+from endfield_helper.automations.endfield.reporting import Report
+from endfield_helper.workspace import ClaimResult, Profile
 
 # resources and constants
 
 APP_NAME = "lda's ef sign-in helper"
-ROOT_DIR = Path(__file__).parent.parent
+ROOT_DIR = Path(__file__).parents[3]
 
 CHROME_DATA_DIR = (
     Path(os.environ.get("LDA_CHROME_DATA_DIR") or ROOT_DIR) / "chrome-data-dir"
 )
 
 # Wheels place the icon inside the package; source checkouts keep resources at root.
-EF_ICON_PATH = Path(__file__).parent / "resources" / "ef_icon.ico"
+EF_ICON_PATH = Path(__file__).parents[2] / "resources" / "ef_icon.ico"
 if not EF_ICON_PATH.is_file():
     EF_ICON_PATH = ROOT_DIR / "resources" / "ef_icon.ico"
 

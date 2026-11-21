@@ -25,7 +25,7 @@ You can also launch it with `uv run python -m endfield_helper.ui.app`.
 
 Profiles contain the browser settings Endfield needs today. The automation interprets those settings; the UI never chooses a different identity implicitly.
 
-Launch with `uv run endfield-helper --config path/to/config.toml` to load your profiles, tasks, and schedules. Relative profile data directories resolve against the TOML file’s parent. Launch without `--config` to open the sample workspace. Edits made in the TUI still last only for the session.
+Launch with `uv run endfield-helper --config path/to/config.toml` to load your profiles, tasks, and schedules. Relative profile data directories in TOML resolve against the file’s parent. Press `Ctrl+S` in the workspace to write task and profile edits back to that file. Launch without `--config` to open the in-memory sample workspace.
 
 Try the checked-in [example config](config.example.toml) directly, or copy it to customize your own.
 
@@ -64,15 +64,14 @@ Keep the checkout and virtual environment at a stable location. After moving the
 
 ## Development
 
-- `config.py`: TOML parsing and reference validation.
-- `tasks.py`: profile/task/schedule records, automation interface, and app model.
-- `indexing.py`: shared ID lookups and reference validation for config and runtime.
+- `config/`: TOML loading and saving.
+- `workspace/`: profile, task, and schedule records, the app model, and shared ID lookups and reference validation.
+- `automations/endfield/`: the Playwright workflow, its reporting interface, and the workspace adapter.
 - `automations/mock.py`: simulated automation behavior.
 - `ui/app.py`: application shell.
 - `ui/pages/`: one module per tab and its interactions.
 - `ui/screens/`: dialogs and whole-screen interaction flows.
 - `ui/components/`: optional automation controls supplied by the UI; automation implementations do not import Textual.
-- `browser_workflow.py`: the Playwright workflow and standalone CLI.
 - `signin.py`: compatibility entry point for existing scheduled tasks.
 
 Local experiments live in the ignored `random shit/` directory.

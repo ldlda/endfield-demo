@@ -1,6 +1,6 @@
 """Compatibility entry point for existing akef-signin scheduled tasks."""
 
-from endfield_helper.browser_workflow import main
+from endfield_helper.automations.endfield.workflow import main
 
 __all__ = ["main"]
 

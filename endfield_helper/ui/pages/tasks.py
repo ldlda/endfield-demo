@@ -20,9 +20,9 @@ from textual.widgets import (
 )
 from textual.widgets.option_list import Option
 
-from endfield_helper.tasks import AppModel, Automation, ClaimResult, Task
 from endfield_helper.ui.components.action_row import ActionRow
 from endfield_helper.ui.screens.task_editor import TaskEditor
+from endfield_helper.workspace import AppModel, Automation, ClaimResult, Task
 
 type ControlsFactory = Callable[[Automation, Callable[[], None]], Widget | None]
 
@@ -71,7 +71,7 @@ class TasksPage(TabPane):
 
     def compose(self) -> ComposeResult:
         yield Label(
-            "Changes stay in memory for this session.",
+            "Use Ctrl+S to write changes to an open config file.",
             classes="notice",
         )
         with ActionRow(id="task-toolbar"):
@@ -210,7 +210,7 @@ class TasksPage(TabPane):
         self.status_by_task.pop(task.id, None)
         self.results_by_task.pop(task.id, None)
         self.show_task()
-        self.report("Task saved for this session.")
+        self.report("Task updated.")
         self.refresh_controls()
 
     @on(Button.Pressed)

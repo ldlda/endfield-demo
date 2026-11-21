@@ -9,7 +9,7 @@ from textual.widget import Widget
 from textual.widgets import Label, Select
 
 from endfield_helper.automations.mock import MockAutomation, MockScenario
-from endfield_helper.tasks import Automation
+from endfield_helper.workspace import Automation
 
 
 class MockControls(Vertical):

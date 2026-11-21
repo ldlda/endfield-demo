@@ -10,7 +10,7 @@ from typing import Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from endfield_helper.indexing import index_workspace
+from endfield_helper.workspace.indexing import index_workspace
 
 
 class Profile(BaseModel):

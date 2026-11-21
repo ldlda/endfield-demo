@@ -6,8 +6,8 @@ from typing import Self
 import tomlkit
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from endfield_helper.indexing import index_workspace
-from endfield_helper.tasks import Profile, Schedule, Task
+from endfield_helper.workspace import Profile, Schedule, Task
+from endfield_helper.workspace.indexing import index_workspace
 
 
 class Config(BaseModel):
@@ -59,6 +59,10 @@ class Config(BaseModel):
         """Load the chosen file; resolve data paths against its parent directory."""
         config_path = Path(path).resolve()
         config = cls.from_toml(config_path.read_text(encoding="utf-8"))
-        for profile in config.profiles:
-            profile.data_dir = (config_path.parent / profile.data_dir).resolve()
+        config.resolve_profile_paths(config_path.parent)
         return config
+
+    def resolve_profile_paths(self, parent: Path) -> None:
+        """Anchor browser paths to the directory of the loaded config file."""
+        for profile in self.profiles:
+            profile.data_dir = (parent / profile.data_dir).resolve()

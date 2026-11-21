@@ -5,7 +5,7 @@ from enum import StrEnum
 from pathlib import Path
 
 from endfield_helper.config import Config
-from endfield_helper.tasks import AppModel, Automation, ClaimResult, Profile
+from endfield_helper.workspace import AppModel, Automation, ClaimResult, Profile
 
 
 class MockScenario(StrEnum):

@@ -9,9 +9,9 @@ from textual.message import Message
 from textual.widgets import Button, Label, OptionList, Static, TabPane
 from textual.widgets.option_list import Option
 
-from endfield_helper.tasks import AppModel, Profile
 from endfield_helper.ui.components.action_row import ActionRow
 from endfield_helper.ui.screens.profile_editor import ProfileEditor
+from endfield_helper.workspace import AppModel, Profile
 
 
 class ProfilesPage(TabPane):
@@ -55,7 +55,9 @@ class ProfilesPage(TabPane):
         self.selected_profile_id: str | None = next(iter(model.profiles), None)
 
     def compose(self) -> ComposeResult:
-        yield Label("Changes stay in memory for this session.", id="profile-notice")
+        yield Label(
+            "Use Ctrl+S to write changes to an open config file.", id="profile-notice"
+        )
         with ActionRow(id="profile-toolbar"):
             yield Button("Add profile", variant="primary", id="add-profile")
             yield Button("Edit profile", id="edit-profile")
@@ -147,9 +149,7 @@ class ProfilesPage(TabPane):
         )
         self.selected_profile_id = profile.id
         self.refresh_profiles()
-        self.query_one("#profile-status", Static).update(
-            "Profile saved for this session."
-        )
+        self.query_one("#profile-status", Static).update("Profile updated.")
         self.post_message(self.Changed(profile.id, storage_changed))
 
     @on(Button.Pressed)

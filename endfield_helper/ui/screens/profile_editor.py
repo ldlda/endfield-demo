@@ -11,7 +11,7 @@ from textual.containers import Horizontal, VerticalScroll
 from textual.screen import ModalScreen
 from textual.widgets import Button, Input, Label, Static
 
-from endfield_helper.tasks import AppModel, Profile
+from endfield_helper.workspace import AppModel, Profile
 
 
 class ProfileEditor(ModalScreen[Profile | None]):

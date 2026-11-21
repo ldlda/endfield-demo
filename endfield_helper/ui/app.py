@@ -14,7 +14,7 @@ from tomlkit.exceptions import TOMLKitError
 from endfield_helper.automations.endfield import EndfieldAutomation
 from endfield_helper.automations.mock import MockAutomation, demo_model
 from endfield_helper.config import Config
-from endfield_helper.tasks import AppModel, Task
+from endfield_helper.config.document import ConfigDocument
 from endfield_helper.ui.components.mock_controls import mock_controls_for
 from endfield_helper.ui.pages import (
     AboutPage,
@@ -25,6 +25,7 @@ from endfield_helper.ui.pages import (
     TasksPage,
 )
 from endfield_helper.ui.screens.task_editor import TaskEditor
+from endfield_helper.workspace import AppModel, Task
 
 
 class MyApp(App):
@@ -32,15 +33,42 @@ class MyApp(App):
 
     TITLE = "Endfield Helper"
     SUB_TITLE = "Mock workspace"
-    BINDINGS: ClassVar[list[BindingType]] = [("q", "quit", "Quit")]
+    BINDINGS: ClassVar[list[BindingType]] = [
+        ("q", "quit", "Quit"),
+        ("ctrl+s", "save_config", "Save"),
+    ]
     CSS = "TabPane { padding: 1 2; }"
 
     def __init__(
-        self, config: Config | None = None, model: AppModel | None = None, **kwargs
+        self,
+        config: Config | None = None,
+        model: AppModel | None = None,
+        *,
+        document: ConfigDocument | None = None,
+        **kwargs,
     ):
         super().__init__(**kwargs)
-        self.config = config if config is not None else Config.default()
+        self.document = document
+        self.config = (
+            document.config
+            if document
+            else (config if config is not None else Config.default())
+        )
         self.model = model if model is not None else demo_model(self.config)
+
+    def action_save_config(self) -> None:
+        """Save workspace settings on request and surface conflicts in the TUI."""
+        if self.document is None:
+            self.notify(
+                "Open a TOML file with --config to save edits.", severity="warning"
+            )
+            return
+        try:
+            changed = self.document.save()
+        except (OSError, ValueError, TOMLKitError) as error:
+            self.notify(str(error), title="Could not save", severity="error")
+            return
+        self.notify("Configuration saved." if changed else "No changes to save.")
 
     def compose(self) -> ComposeResult:
         yield Header(show_clock=True)
@@ -105,7 +133,8 @@ def main() -> None:
     args = parser.parse_args()
 
     try:
-        config = Config.default() if args.config is None else Config.load(args.config)
+        document = ConfigDocument(args.config) if args.config is not None else None
+        config = document.config if document else Config.default()
         model = AppModel(
             config.profiles,
             config.tasks,
@@ -114,7 +143,7 @@ def main() -> None:
     except (OSError, ValueError, TOMLKitError) as error:
         parser.error(f"Could not load configuration {args.config}: {error}")
 
-    app = MyApp(config=config, model=model)
+    app = MyApp(config=config, model=model, document=document)
     app.sub_title = "Workspace"
     app.run()
 

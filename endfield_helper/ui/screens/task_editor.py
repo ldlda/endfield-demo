@@ -10,7 +10,7 @@ from textual.containers import Horizontal, VerticalScroll
 from textual.screen import ModalScreen
 from textual.widgets import Button, Input, Label, Select, Static
 
-from endfield_helper.tasks import AppModel, Task
+from endfield_helper.workspace import AppModel, Task
 
 
 class TaskEditor(ModalScreen[Task | None]):
