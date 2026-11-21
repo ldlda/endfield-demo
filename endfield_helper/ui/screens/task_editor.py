@@ -30,10 +30,17 @@ class TaskEditor(ModalScreen[Task | None]):
     #form-actions Button { width: 1fr; margin-right: 1; }
     """
 
-    def __init__(self, model: AppModel, task: Task | None = None) -> None:
+    def __init__(
+        self,
+        model: AppModel,
+        task: Task | None = None,
+        *,
+        profile_id: str | None = None,
+    ) -> None:
         super().__init__()
         self.model = model
         self.editing_task = task
+        self.initial_profile_id = task.profile_id if task else profile_id
 
     def compose(self) -> ComposeResult:
         task = self.editing_task
@@ -54,7 +61,9 @@ class TaskEditor(ModalScreen[Task | None]):
                     (profile.name, profile.id)
                     for profile in self.model.profiles.values()
                 ],
-                value=task.profile_id if task else Select.NULL,
+                value=self.initial_profile_id
+                if self.initial_profile_id is not None
+                else Select.NULL,
                 prompt="Choose a profile",
                 id="task-profile",
             )

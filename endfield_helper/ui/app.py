@@ -11,7 +11,7 @@ from textual.widgets import Footer, Header, TabbedContent
 from endfield_helper.automations.endfield import EndfieldAutomation
 from endfield_helper.automations.mock import MockAutomation, demo_model
 from endfield_helper.config import Config
-from endfield_helper.tasks import AppModel
+from endfield_helper.tasks import AppModel, Task
 from endfield_helper.ui.components.mock_controls import mock_controls_for
 from endfield_helper.ui.pages import (
     AboutPage,
@@ -21,6 +21,7 @@ from endfield_helper.ui.pages import (
     SettingsPage,
     TasksPage,
 )
+from endfield_helper.ui.screens.task_editor import TaskEditor
 
 
 class MyApp(App):
@@ -48,6 +49,27 @@ class MyApp(App):
             yield SettingsPage()
             yield SchedulePage(self.config)
             yield AboutPage()
+
+    @on(ProfilesPage.CreateTask)
+    def create_profile_task(self, event: ProfilesPage.CreateTask) -> None:
+        """Keep Profiles open on cancel and show the new task after save."""
+        event.stop()
+        tasks_page = self.query_one(TasksPage)
+        if tasks_page.busy:
+            self.notify(
+                "Finish or cancel the running task before creating another.",
+                severity="warning",
+            )
+            return
+
+        def show_saved(task: Task | None) -> None:
+            if task is not None:
+                self.query_one(TabbedContent).active = "tasks_tab"
+                tasks_page.task_saved(task)
+
+        self.push_screen(
+            TaskEditor(self.model, profile_id=event.profile_id), show_saved
+        )
 
     @on(ProfilesPage.Changed)
     def profile_changed(self, event: ProfilesPage.Changed) -> None:

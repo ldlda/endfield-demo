@@ -7,7 +7,7 @@ from functools import partial
 from rich.text import Text
 from textual import on, work
 from textual.app import ComposeResult
-from textual.containers import Container, Horizontal, VerticalScroll
+from textual.containers import Container, VerticalScroll
 from textual.events import Resize
 from textual.widget import Widget
 from textual.widgets import (
@@ -21,6 +21,7 @@ from textual.widgets import (
 from textual.widgets.option_list import Option
 
 from endfield_helper.tasks import AppModel, Automation, ClaimResult, Task
+from endfield_helper.ui.components.action_row import ActionRow
 from endfield_helper.ui.screens.task_editor import TaskEditor
 
 type ControlsFactory = Callable[[Automation, Callable[[], None]], Widget | None]
@@ -73,17 +74,17 @@ class TasksPage(TabPane):
             "Changes stay in memory for this session.",
             classes="notice",
         )
-        with Horizontal(id="task-toolbar"):
+        with ActionRow(id="task-toolbar"):
             yield Button("Add task", variant="primary", id="add-task")
             yield Button("Edit task", id="edit-task")
-        with Horizontal(id="workspace"):
+        with ActionRow(id="workspace"):
             yield OptionList(
                 *(Option(Text(t.name), id=t.id) for t in self.model.tasks.values()),
                 id="task-list",
             )
-            with VerticalScroll(id="details"):
+            with VerticalScroll(id="details", can_focus=False):
                 yield Static(id="task-title", markup=False)
-                with Horizontal(id="actions"):
+                with ActionRow(id="actions"):
                     yield Button("Run now", variant="primary", id="run")
                     yield Button("Log in", id="login")
                     yield Button("Cancel", id="cancel", disabled=True)

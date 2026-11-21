@@ -3,13 +3,14 @@
 from rich.text import Text
 from textual import on
 from textual.app import ComposeResult
-from textual.containers import Horizontal, VerticalScroll
+from textual.containers import VerticalScroll
 from textual.events import Resize
 from textual.message import Message
 from textual.widgets import Button, Label, OptionList, Static, TabPane
 from textual.widgets.option_list import Option
 
 from endfield_helper.tasks import AppModel, Profile
+from endfield_helper.ui.components.action_row import ActionRow
 from endfield_helper.ui.screens.profile_editor import ProfileEditor
 
 
@@ -33,6 +34,13 @@ class ProfilesPage(TabPane):
     }
     """
 
+    class CreateTask(Message):
+        """Request a task for the selected profile."""
+
+        def __init__(self, profile_id: str) -> None:
+            super().__init__()
+            self.profile_id = profile_id
+
     class Changed(Message):
         """Tell the shell which task results may now describe an old identity."""
 
@@ -48,15 +56,16 @@ class ProfilesPage(TabPane):
 
     def compose(self) -> ComposeResult:
         yield Label("Changes stay in memory for this session.", id="profile-notice")
-        with Horizontal(id="profile-toolbar"):
+        with ActionRow(id="profile-toolbar"):
             yield Button("Add profile", variant="primary", id="add-profile")
             yield Button("Edit profile", id="edit-profile")
-        with Horizontal(id="profile-workspace"):
+        with ActionRow(id="profile-workspace"):
             yield OptionList(id="profile-list")
-            with VerticalScroll(id="profile-details"):
+            with VerticalScroll(id="profile-details", can_focus=False):
                 yield Static(id="profile-title", markup=False)
                 yield Static(id="profile-settings", markup=False)
                 yield Static(id="profile-usage", markup=False)
+                yield Button("Create task for this profile", id="profile-create-task")
                 yield Static("", id="profile-status", markup=False)
 
     def on_mount(self) -> None:
@@ -111,6 +120,13 @@ class ProfilesPage(TabPane):
         self.query_one("#profile-settings", Static).update(settings)
         self.query_one("#profile-usage", Static).update(usage)
         self.query_one("#edit-profile", Button).disabled = profile is None
+        self.query_one("#profile-create-task", Button).display = profile is not None
+
+    @on(Button.Pressed, "#profile-create-task")
+    def create_task(self, event: Button.Pressed) -> None:
+        event.stop()
+        if self.selected_profile_id is not None:
+            self.post_message(self.CreateTask(self.selected_profile_id))
 
     @on(OptionList.OptionHighlighted, "#profile-list")
     def select_profile(self, event: OptionList.OptionHighlighted) -> None:
