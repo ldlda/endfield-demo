@@ -1,19 +1,9 @@
-"""Tool to help with endfield sign-in rewards.
+"""Shared Playwright workflow for Endfield sign-in rewards."""
 
-It will notify you if you need to log in manually, and then
-wait for you to close the browser after logging in.
-
-If the rewards are claimed successfully, it will notify you as well.
-
-If the rewards have already been claimed, it will let you know.
-"""
-
-import argparse
 import asyncio
 import logging
 import os
 import random
-import sys
 from collections.abc import Awaitable, Callable
 from contextlib import asynccontextmanager
 from inspect import isawaitable
@@ -34,7 +24,6 @@ from playwright.async_api import (
 from playwright.async_api import (
     TimeoutError as PlaywrightTimeoutError,
 )
-from rich.logging import RichHandler
 
 from endfield_helper.automations.endfield.reporting import Report
 from endfield_helper.workspace import ClaimResult, Profile
@@ -61,28 +50,6 @@ URL = "https://game.skport.com/endfield/sign-in"
 DESKTOP_NOTIFIER = DesktopNotifier(app_name=APP_NAME, app_icon=Icon(EF_ICON_PATH))
 
 logger = logging.getLogger(__name__)
-
-
-def configure_logging(*, unattended: bool) -> None:
-    """Use one console handler, or a file when launched without standard streams."""
-    if sys.stderr is None:
-        log_root = (
-            Path(os.environ.get("LOCALAPPDATA", ROOT_DIR)) / "endfield-helper" / "logs"
-        )
-        log_root.mkdir(parents=True, exist_ok=True)
-        handler = logging.FileHandler(log_root / "signin.log", encoding="utf-8")
-    elif unattended:
-        handler = logging.StreamHandler(sys.stderr)
-    else:
-        handler = RichHandler(rich_tracebacks=True)
-    # Configure only this module; importing it must not change the host app's logs.
-    for previous in logger.handlers[:]:
-        logger.removeHandler(previous)
-        previous.close()
-    logger.addHandler(handler)
-    handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)-8s %(message)s"))
-    logger.setLevel(logging.INFO)
-    logger.propagate = False
 
 
 @asynccontextmanager
@@ -390,86 +357,3 @@ async def manual_login(
 
     logger.info("Manual login browser closed by user.")
     return True
-
-
-async def program2(nogui: bool = False) -> int:
-    """Run the standalone claim flow, offering login only in interactive mode."""
-    logger.info("Starting sign-in automation.")
-    async with _playwright() as p:
-        result = await claim_loop(p)
-        if result is ClaimResult.LOGIN_REQUIRED:
-            if nogui:
-                logger.warning("Manual login required in unattended mode.")
-                return 1
-            if not await manual_login(p):
-                await notify(
-                    "Login timed out. Please rerun the script.", title="Login Timeout"
-                )
-                return 1
-            result = await claim_loop(p)
-
-        if result is ClaimResult.LOGIN_REQUIRED:
-            await notify(
-                "Still not logged in. Please check your session.", title="Login Failed"
-            )
-            return 1
-        if result is None:
-            await notify(
-                "Claim did not finish. Please rerun the script.",
-                title="Claim Incomplete",
-            )
-            return 1
-        logger.info("Sign-in reward workflow completed.")
-        return 0
-
-
-def cli():
-    """Command-line interface entry point."""
-
-    parser = argparse.ArgumentParser(
-        description="Automate sign-in rewards for Endfield."
-    )
-
-    mode = parser.add_mutually_exclusive_group()
-
-    mode.add_argument(
-        "--manual-login",
-        action="store_true",
-        help="Open browser for manual login and wait for user to close it.",
-    )
-
-    mode.add_argument(
-        "--unattended",
-        action="store_true",
-        help="Run in unattended mode without user interaction.",
-    )
-
-    return parser.parse_args()
-
-
-def main() -> int:
-    """Run the standalone browser workflow and return a process exit code."""
-
-    async def run_program():
-        args = cli()
-        configure_logging(unattended=args.unattended)
-        try:
-            if args.manual_login:
-                async with _playwright() as p:
-                    return not await manual_login(p)
-            else:
-                return await program2(nogui=args.unattended)
-        except Exception as e:
-            logger.exception("Unhandled exception in sign-in helper.")
-            await notify(
-                f"An error occurred\n{e!s}",
-                title="Error",
-            )
-            raise
-
-    try:
-        return asyncio.run(run_program())
-    except KeyboardInterrupt:
-        # asyncio.run cancels and unwinds the coroutine before raising this.
-        logger.info("Interrupted by user.")
-        return 130
