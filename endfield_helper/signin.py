@@ -17,7 +17,7 @@ from endfield_helper.automations.endfield.workflow import (
     manual_login,
     notify,
 )
-from endfield_helper.workspace import ClaimResult
+from endfield_helper.automations.model import ClaimResult
 
 
 def configure_logging(*, unattended: bool) -> None:

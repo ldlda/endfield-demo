@@ -1,8 +1,6 @@
 """Application shell: assemble pages around a shared model."""
 
-import argparse
 from collections.abc import Callable
-from pathlib import Path
 from typing import ClassVar
 
 from textual import on
@@ -11,21 +9,22 @@ from textual.binding import BindingType
 from textual.widgets import Footer, Header, TabbedContent
 from tomlkit.exceptions import TOMLKitError
 
-from endfield_helper.automations.endfield import EndfieldAutomation
-from endfield_helper.automations.mock import MockAutomation, demo_model
+from endfield_helper.app.model import AppModel
+from endfield_helper.app.runtime import build_model
+from endfield_helper.automations.mock import demo_model
 from endfield_helper.config import Config
 from endfield_helper.config.document import ConfigDocument
+from endfield_helper.profiles.page import ProfilesPage
+from endfield_helper.schedules.page import SchedulePage
+from endfield_helper.tasks.editor import TaskEditor
+from endfield_helper.tasks.model import Task
+from endfield_helper.tasks.page import TasksPage
 from endfield_helper.ui.components.mock_controls import mock_controls_for
 from endfield_helper.ui.pages import (
     AboutPage,
     InfoPage,
-    ProfilesPage,
-    SchedulePage,
     SettingsPage,
-    TasksPage,
 )
-from endfield_helper.ui.screens.task_editor import TaskEditor
-from endfield_helper.workspace import AppModel, Task
 
 
 class MyApp(App):
@@ -111,7 +110,7 @@ class MyApp(App):
         event.stop()
 
 
-def main() -> None:
+def run_tui(config: Config, document: ConfigDocument | None) -> None:
     """Launch the workspace with real and mock automations."""
 
     async def report(
@@ -124,29 +123,12 @@ def main() -> None:
         # the action result, and the log doesn't offer clickable actions.
         app.log.info(f"{title}: {message}")
 
-    parser = argparse.ArgumentParser(description="Open the Endfield Helper workspace.")
-    parser.add_argument(
-        "--config",
-        type=Path,
-        help="Load profiles, tasks, and schedules from a TOML file.",
-    )
-    args = parser.parse_args()
-
-    try:
-        document = ConfigDocument(args.config) if args.config is not None else None
-        config = document.config if document else Config.default()
-        model = AppModel(
-            config.profiles,
-            config.tasks,
-            {"endfield": EndfieldAutomation(report), "mock": MockAutomation()},
-        )
-    except (OSError, ValueError, TOMLKitError) as error:
-        parser.error(f"Could not load configuration {args.config}: {error}")
-
-    app = MyApp(config=config, model=model, document=document)
+    app = MyApp(config=config, model=build_model(config, report), document=document)
     app.sub_title = "Workspace"
     app.run()
 
 
 if __name__ == "__main__":
-    main()
+    from endfield_helper.cli import main
+
+    raise SystemExit(main())

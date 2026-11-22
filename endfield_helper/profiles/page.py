@@ -9,9 +9,10 @@ from textual.message import Message
 from textual.widgets import Button, Label, OptionList, Static, TabPane
 from textual.widgets.option_list import Option
 
+from endfield_helper.app.model import AppModel
+from endfield_helper.profiles.editor import ProfileEditor
+from endfield_helper.profiles.model import Profile
 from endfield_helper.ui.components.action_row import ActionRow
-from endfield_helper.ui.screens.profile_editor import ProfileEditor
-from endfield_helper.workspace import AppModel, Profile
 
 
 class ProfilesPage(TabPane):

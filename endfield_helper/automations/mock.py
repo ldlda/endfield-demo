@@ -4,8 +4,10 @@ import asyncio
 from enum import StrEnum
 from pathlib import Path
 
+from endfield_helper.app.model import AppModel
+from endfield_helper.automations.model import Automation, ClaimResult
 from endfield_helper.config import Config
-from endfield_helper.workspace import AppModel, Automation, ClaimResult, Profile
+from endfield_helper.profiles.model import Profile
 
 
 class MockScenario(StrEnum):

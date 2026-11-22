@@ -20,9 +20,11 @@ from textual.widgets import (
 )
 from textual.widgets.option_list import Option
 
+from endfield_helper.app.model import AppModel
+from endfield_helper.automations.model import Automation, ClaimResult
+from endfield_helper.tasks.editor import TaskEditor
+from endfield_helper.tasks.model import Task
 from endfield_helper.ui.components.action_row import ActionRow
-from endfield_helper.ui.screens.task_editor import TaskEditor
-from endfield_helper.workspace import AppModel, Automation, ClaimResult, Task
 
 type ControlsFactory = Callable[[Automation, Callable[[], None]], Widget | None]
 

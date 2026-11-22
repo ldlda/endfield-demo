@@ -1,131 +1,12 @@
-"""Serializable task records and async automation actions shared by all callers."""
+"""In-memory workspace actions shared by the CLI and Textual."""
 
-from abc import ABC, abstractmethod
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
-from datetime import time
-from enum import StrEnum
-from pathlib import Path
-from typing import Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
-
-from endfield_helper.workspace.indexing import index_workspace
-
-
-class Profile(BaseModel):
-    """A saved identity whose settings are interpreted by the automation.
-
-    These are the browser settings Endfield needs today. The user-data root
-    and the Chrome subprofile are distinct: changing either changes identity.
-    """
-
-    model_config = ConfigDict(extra="forbid")
-
-    id: str = Field(min_length=1)
-    name: str = Field(min_length=1)
-    data_dir: Path
-    directory: str = Field(default="Default", min_length=1)
-
-    @field_validator("data_dir", mode="before")
-    @classmethod
-    def nonempty_data_dir(cls, value: object) -> object:
-        """An empty string must not silently become the current directory."""
-        if isinstance(value, str) and not value.strip():
-            raise ValueError("Choose a browser data directory")
-        return value
-
-    @field_validator("directory")
-    @classmethod
-    def nonempty_directory(cls, value: str) -> str:
-        if not value.strip():
-            raise ValueError("Choose a Chrome profile directory")
-        return value
-
-    @classmethod
-    def default(cls) -> Self:
-        """Describe the existing project browser identity for the mock demo."""
-        return cls(
-            id="default",
-            name="Default Profile",
-            data_dir=Path("chrome-data-dir"),
-            directory="Default",
-        )
-
-
-class Task(BaseModel):
-    """One reusable automation configured to run with one saved identity."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    id: str = Field(min_length=1)
-    name: str = Field(min_length=1)
-    automation_id: str = Field(min_length=1)
-    profile_id: str = Field(min_length=1)
-
-
-class DailyAt(BaseModel):
-    """Run every day at a chosen time in the computer's local timezone."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    kind: Literal["daily"] = "daily"
-    at: time
-
-    @field_validator("at")
-    @classmethod
-    def local_time_only(cls, value: time) -> time:
-        """The scheduler adapter owns local clock changes, not UTC conversion."""
-        if value.tzinfo is not None:
-            raise ValueError("Daily schedules use local time without a timezone offset")
-        return value
-
-
-class Retry(BaseModel):
-    """After failure, wait this delay and make up to count additional attempts."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    count: int = Field(strict=True, gt=0)
-    delay_seconds: int = Field(strict=True, gt=0)
-
-
-class Schedule(BaseModel):
-    """Desired timing and execution policy for one task; no OS task is created.
-
-    Catch-up means one run when available after missing one or more scheduled
-    runs. Omitting retry means waiting for the next scheduled run after failure.
-    Backends must implement these semantics rather than copying native defaults.
-    """
-
-    model_config = ConfigDict(extra="forbid")
-
-    id: str = Field(min_length=1)
-    name: str = Field(min_length=1)
-    task_id: str = Field(min_length=1)
-    timing: DailyAt
-    catch_up: bool = Field(strict=True)
-    retry: Retry | None = None
-
-
-class ClaimResult(StrEnum):
-    """Domain outcomes; callers choose how to display or report them."""
-
-    SUCCESS = "success"
-    ALREADY_CLAIMED = "already_claimed"
-    LOGIN_REQUIRED = "login_required"
-
-
-class Automation(ABC):
-    """Interpret profile settings without depending on screens or scheduling."""
-
-    @abstractmethod
-    async def claim(self, profile: Profile) -> ClaimResult:
-        """Attempt a claim without opening interactive login."""
-
-    @abstractmethod
-    async def login(self, profile: Profile) -> None:
-        """Complete login; errors and cancellation may propagate."""
+from endfield_helper.app.indexing import index_workspace
+from endfield_helper.automations.model import Automation, ClaimResult
+from endfield_helper.profiles.model import Profile
+from endfield_helper.tasks.model import Task
 
 
 class AppModel:
@@ -180,7 +61,7 @@ class AppModel:
         self.profiles[profile.id] = profile
 
     @contextmanager
-    def _using_profile(self, profile_id: str) -> Iterator[None]:
+    def _using_profile(self, profile_id: str) -> Generator[None]:
         """Prevent identity edits until every action using it finishes or cancels."""
         self._active_profiles[profile_id] = self._active_profiles.get(profile_id, 0) + 1
         try:

@@ -26,7 +26,8 @@ from playwright.async_api import (
 )
 
 from endfield_helper.automations.endfield.reporting import Report
-from endfield_helper.workspace import ClaimResult, Profile
+from endfield_helper.automations.model import ClaimResult
+from endfield_helper.profiles.model import Profile
 
 # resources and constants
 

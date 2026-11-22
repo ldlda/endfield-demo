@@ -16,7 +16,7 @@ dependencies = [
 
 # Interactive setup workspace and compatibility alias for the browser workflow.
 [project.scripts]
-endfield-helper = "endfield_helper.ui.app:main"
+endfield-helper = "endfield_helper.cli:main"
 playwright-demo = "endfield_helper:main"
 
 # Windows launches this entry point without allocating a console window.

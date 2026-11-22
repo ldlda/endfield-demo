@@ -13,7 +13,7 @@ The workspace starts with a real Endfield task. Install Chromium with `uv run pl
 
 Add/edit task forms let you choose a name, automation, and saved profile. New tasks require explicit automation and profile choices. Profile and task edits update the in-memory configuration, keep IDs stable, and are discarded when the app closes.
 
-Select a task in the sidebar to see its actions and optional automation controls. Mock tasks display a scenario dropdown; automations without extra controls display no such widget. Mock tasks simulate Run now and Log in. Real Endfield tasks use the selected browser profile. Schedule editing, configuration saving, and scheduler integration are still to come.
+Select a task in the sidebar to see its actions and optional automation controls. Mock tasks display a scenario dropdown and simulate Run now and Log in. Real Endfield tasks use the selected browser profile. Schedule editing and scheduler integration are still to come.
 
 You can also launch it with `uv run python -m endfield_helper.ui.app`.
 
@@ -32,6 +32,14 @@ Try the checked-in [example config](config.example.toml) directly, or copy it to
 ```powershell
 uv run endfield-helper --config config.example.toml
 ```
+
+To run one configured task without opening the TUI, use its ID from TOML:
+
+```sh
+uv run endfield-helper --config config.example.toml run endfield-main
+```
+
+The command runs the claim using the task's configured profile. It exits with 0 for success or an already claimed reward, 1 for a failed claim or required login, 2 for invalid arguments or configuration, and 130 when interrupted. Use the TUI's **Log in** action to authenticate the profile.
 
 The time and retry values in the example are examples, not selected defaults. A schedule requires an explicit daily local time and catch-up choice. Catch-up means one run when available after missing one or more scheduled runs. Omit the retry section to wait for the next scheduled run after failure; otherwise, count is the number of additional attempts, with a positive whole-second delay between them.
 
@@ -65,12 +73,13 @@ Keep the checkout and virtual environment at a stable location. After moving the
 ## Development
 
 - `config/`: TOML loading and saving.
-- `workspace/`: profile, task, and schedule records, the app model, and shared ID lookups and reference validation.
+- `tasks/`, `profiles/`, and `schedules/`: each feature's saved records, Textual page, and editor where available.
+- `app/`: the shared app model, cross-feature ID lookups, and automation setup.
+- `cli.py`: the workspace and task-run command line.
 - `automations/endfield/`: the Playwright workflow, its reporting interface, and the workspace adapter.
 - `automations/mock.py`: simulated automation behavior.
 - `ui/app.py`: application shell.
-- `ui/pages/`: one module per tab and its interactions.
-- `ui/screens/`: dialogs and whole-screen interaction flows.
+- `ui/pages/`: workspace-wide tabs such as Info and Settings.
 - `ui/components/`: optional automation controls supplied by the UI; automation implementations do not import Textual.
 - `signin.py`: compatibility entry point for existing scheduled tasks.
 

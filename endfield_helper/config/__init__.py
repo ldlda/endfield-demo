@@ -6,8 +6,10 @@ from typing import Self
 import tomlkit
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from endfield_helper.workspace import Profile, Schedule, Task
-from endfield_helper.workspace.indexing import index_workspace
+from endfield_helper.app.indexing import index_workspace
+from endfield_helper.profiles.model import Profile
+from endfield_helper.schedules.model import Schedule
+from endfield_helper.tasks.model import Task
 
 
 class Config(BaseModel):
