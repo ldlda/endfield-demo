@@ -9,9 +9,7 @@ from contextlib import asynccontextmanager
 from inspect import isawaitable
 from math import ceil
 from pathlib import Path
-from typing import Any
 
-from desktop_notifier import DesktopNotifier, Icon
 from playwright.async_api import (
     Error as PlaywrightError,
 )
@@ -25,9 +23,11 @@ from playwright.async_api import (
     TimeoutError as PlaywrightTimeoutError,
 )
 
-from endfield_helper.automations.endfield.reporting import Report
 from endfield_helper.automations.model import ClaimResult
 from endfield_helper.profiles.model import Profile
+from endfield_helper.reporting import Reporter
+from endfield_helper.reporting.desktop import DesktopFlyouts
+from endfield_helper.reporting.protocol import Report
 
 # resources and constants
 
@@ -38,19 +38,13 @@ CHROME_DATA_DIR = (
     Path(os.environ.get("LDA_CHROME_DATA_DIR") or ROOT_DIR) / "chrome-data-dir"
 )
 
-# Wheels place the icon inside the package; source checkouts keep resources at root.
-EF_ICON_PATH = Path(__file__).parents[2] / "resources" / "ef_icon.ico"
-if not EF_ICON_PATH.is_file():
-    EF_ICON_PATH = ROOT_DIR / "resources" / "ef_icon.ico"
-
 LOGIN_TIMEOUT_MS = 30 * 60 * 1000
 CLAIM_TIMEOUT_MS = 90 * 1000
 
 URL = "https://game.skport.com/endfield/sign-in"
 
-DESKTOP_NOTIFIER = DesktopNotifier(app_name=APP_NAME, app_icon=Icon(EF_ICON_PATH))
-
 logger = logging.getLogger(__name__)
+_standalone_reporter = Reporter(logger, DesktopFlyouts(APP_NAME))
 
 
 @asynccontextmanager
@@ -100,19 +94,10 @@ async def notify(
     message: str,
     title: str = "Login",
     *,
-    notifier=DESKTOP_NOTIFIER,
-    on_clicked: Callable[[], Any] | None = None,
-):
-    """Report a result without making notification delivery a workflow failure."""
-    logger.info("%s: %s", title, message)
-    try:
-        await notifier.send(
-            title=title, message=message, timeout=5, on_clicked=on_clicked
-        )
-    except Exception:
-        # Non-interactive sessions may have no notification service. Cancellation
-        # still propagates because CancelledError is not an Exception subclass.
-        logger.warning("Could not deliver desktop notification.", exc_info=True)
+    on_clicked: Callable[[], object] | None = None,
+) -> None:
+    """Keep the standalone default title while sharing notification delivery."""
+    await _standalone_reporter(message, title=title, on_clicked=on_clicked)
 
 
 async def wait_for_manual_login(page: Page, *, timeout: int = LOGIN_TIMEOUT_MS):

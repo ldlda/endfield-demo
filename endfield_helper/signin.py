@@ -3,14 +3,11 @@
 import argparse
 import asyncio
 import logging
-import os
 import sys
-from pathlib import Path
 
 from rich.logging import RichHandler
 
 from endfield_helper.automations.endfield.workflow import (
-    ROOT_DIR,
     _playwright,
     claim_loop,
     logger,
@@ -18,14 +15,13 @@ from endfield_helper.automations.endfield.workflow import (
     notify,
 )
 from endfield_helper.automations.model import ClaimResult
+from endfield_helper.reporting.paths import log_directory
 
 
 def configure_logging(*, unattended: bool) -> None:
     """Use one console handler, or a file when launched without standard streams."""
     if sys.stderr is None:
-        log_root = (
-            Path(os.environ.get("LOCALAPPDATA", ROOT_DIR)) / "endfield-helper" / "logs"
-        )
+        log_root = log_directory()
         log_root.mkdir(parents=True, exist_ok=True)
         handler = logging.FileHandler(log_root / "signin.log", encoding="utf-8")
     elif unattended:

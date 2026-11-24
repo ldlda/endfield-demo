@@ -1,6 +1,7 @@
 """Register feature commands and launch the workspace by default."""
 
 import argparse
+from collections.abc import Callable
 from pathlib import Path
 
 from tomlkit.exceptions import TOMLKitError
@@ -10,11 +11,15 @@ from endfield_helper.config.document import ConfigDocument
 from endfield_helper.tasks.cli import register_commands as register_task_commands
 
 
-def main() -> int:
+def main(
+    *,
+    workspace_handler: Callable[[argparse.Namespace, argparse.ArgumentParser], int]
+    | None = None,
+) -> int:
     """Dispatch to the command handler selected by argparse."""
     parser = argparse.ArgumentParser(description="Open or run the Endfield workspace.")
     parser.add_argument("--config", type=Path, help="Path to the workspace TOML file.")
-    parser.set_defaults(handler=open_workspace)
+    parser.set_defaults(handler=workspace_handler or open_workspace)
     register_task_commands(parser.add_subparsers())
     args = parser.parse_args()
     return args.handler(args, parser)

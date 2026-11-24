@@ -1,6 +1,5 @@
 """Application shell: assemble pages around a shared model."""
 
-from collections.abc import Callable
 from typing import ClassVar
 
 from textual import on
@@ -15,6 +14,7 @@ from endfield_helper.automations.mock import demo_model
 from endfield_helper.config import Config
 from endfield_helper.config.document import ConfigDocument
 from endfield_helper.profiles.page import ProfilesPage
+from endfield_helper.reporting.textual import LogPage, workspace_reporter
 from endfield_helper.schedules.page import SchedulePage
 from endfield_helper.tasks.editor import TaskEditor
 from endfield_helper.tasks.model import Task
@@ -78,6 +78,7 @@ class MyApp(App):
             yield InfoPage(self.config)
             yield SettingsPage()
             yield SchedulePage(self.config)
+            yield LogPage()
             yield AboutPage()
 
     @on(ProfilesPage.CreateTask)
@@ -113,17 +114,8 @@ class MyApp(App):
 def run_tui(config: Config, document: ConfigDocument | None) -> None:
     """Launch the workspace with real and mock automations."""
 
-    async def report(
-        message: str,
-        *,
-        title: str,
-        on_clicked: Callable[[], object] | None = None,
-    ) -> None:
-        # The TUI records messages in its developer log. Task status comes from
-        # the action result, and the log doesn't offer clickable actions.
-        app.log.info(f"{title}: {message}")
-
-    app = MyApp(config=config, model=build_model(config, report), document=document)
+    app = MyApp(config=config, document=document)
+    app.model = build_model(config, workspace_reporter(app))
     app.sub_title = "Workspace"
     app.run()
 

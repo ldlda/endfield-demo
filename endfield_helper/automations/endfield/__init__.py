@@ -1,8 +1,8 @@
 """Connect workspace actions to the existing Playwright workflow."""
 
-from endfield_helper.automations.endfield.reporting import Report
 from endfield_helper.automations.model import Automation, ClaimResult
 from endfield_helper.profiles.model import Profile
+from endfield_helper.reporting.protocol import Report
 
 
 class EndfieldAutomation(Automation):

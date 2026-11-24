@@ -22,6 +22,7 @@ playwright-demo = "endfield_helper:main"
 # Windows launches this entry point without allocating a console window.
 [project.gui-scripts]
 akef-signin = "endfield_helper.signin:main"
+endfield-helper-gui = "endfield_helper.app.launcher:main"
 
 # Build the Python package and include its third-party notification icon.
 [build-system]

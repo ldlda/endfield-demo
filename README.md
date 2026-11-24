@@ -41,6 +41,10 @@ uv run endfield-helper --config config.example.toml run endfield-main
 
 The command runs the claim using the task's configured profile. It exits with 0 for success or an already claimed reward, 1 for a failed claim or required login, 2 for invalid arguments or configuration, and 130 when interrupted. Use the TUI's **Log in** action to authenticate the profile.
 
+On Windows, launch `endfield-helper-gui.exe` to open the workspace in the default terminal host. For a background task, use `endfield-helper-gui.exe --config path/to/config.toml run endfield-main`. The `run` command does not open a terminal and writes to `%LOCALAPPDATA%/endfield-helper/logs/tasks.log` when no stderr is available.
+
+The workspace shows automation reports in its **Logs** tab and in-app flyouts. Add `--notify` after `run` to enable ordinary desktop notifications for a CLI or background run. Windows controls when to show their banners.
+
 The time and retry values in the example are examples, not selected defaults. A schedule requires an explicit daily local time and catch-up choice. Catch-up means one run when available after missing one or more scheduled runs. Omit the retry section to wait for the next scheduled run after failure; otherwise, count is the number of additional attempts, with a positive whole-second delay between them.
 
 Saving a schedule does not register it with an operating-system scheduler. Execution of these policies is deferred to the Windows/systemd integrations. Existing flat schedule records must move `kind` and `at` under `timing` and explicitly choose `catch_up`.
@@ -76,7 +80,8 @@ Keep the checkout and virtual environment at a stable location. After moving the
 - `tasks/`, `profiles/`, and `schedules/`: each feature's saved records, Textual page, and editor where available.
 - `app/`: the shared app model, cross-feature ID lookups, and automation setup.
 - `cli.py`: the workspace and task-run command line.
-- `automations/endfield/`: the Playwright workflow, its reporting interface, and the workspace adapter.
+- `automations/endfield/`: the Playwright workflow and workspace adapter.
+- `reporting/`: the automation report interface, logs, and flyout delivery.
 - `automations/mock.py`: simulated automation behavior.
 - `ui/app.py`: application shell.
 - `ui/pages/`: workspace-wide tabs such as Info and Settings.
