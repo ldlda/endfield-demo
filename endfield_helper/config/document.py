@@ -1,12 +1,26 @@
 """Save workspace edits while retaining the original TOML document."""
 
 import os
+from collections.abc import MutableMapping
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 import tomlkit
 
 from endfield_helper.config import Config
+
+
+def _patch_record(table: MutableMapping, before: dict, changes: dict) -> None:
+    """Apply field changes to the existing TOML tables to retain comments."""
+    for key in (before.keys() - changes.keys()) & table.keys():
+        del table[key]
+    for key, value in changes.items():
+        if value == before.get(key):
+            continue
+        if isinstance(value, dict) and key in before and key in table:
+            _patch_record(table[key], before[key], value)
+        else:
+            table[key] = value
 
 
 class ConfigDocument:
@@ -20,13 +34,13 @@ class ConfigDocument:
         self._baseline = self.config.model_dump(mode="json", exclude_none=True)
 
     def save(self) -> bool:
-        """Patch added and edited tasks/profiles by stable ID, then replace the file."""
+        """Patch workspace records by stable ID, then replace the file."""
         current = self.config.model_dump(mode="json", exclude_none=True)
         Config.model_validate(current)
         if current == self._baseline:
             return False
         document = tomlkit.parse(self._original.decode("utf-8"))
-        for key in ("profiles", "tasks"):
+        for key in ("profiles", "tasks", "schedules"):
             before = {record["id"]: record for record in self._baseline[key]}
             after = {record["id"]: record for record in current[key]}
             if before.keys() - after.keys():
@@ -38,22 +52,16 @@ class ConfigDocument:
             records = document[key]
             by_id = {record["id"]: record for record in records}
             for record_id, values in after.items():
-                changes = {
-                    field: value
-                    for field, value in values.items()
-                    if before.get(record_id, {}).get(field) != value
-                }
-                if "data_dir" in changes:
+                previous = before.get(record_id, {})
+                stored = values.copy()
+                if key == "profiles" and stored["data_dir"] != previous.get("data_dir"):
                     # New editor paths currently refer to the workspace's working
                     # directory. Store the same location for future launches.
-                    changes["data_dir"] = str(Path(changes["data_dir"]).resolve())
+                    stored["data_dir"] = str(Path(stored["data_dir"]).resolve())
                 if record_id in by_id:
-                    by_id[record_id].update(changes)
+                    _patch_record(by_id[record_id], previous, stored)
                 else:
-                    records.append(tomlkit.item(changes))
-
-        if current["schedules"] != self._baseline["schedules"]:
-            raise ValueError("Editing schedules is not supported by Save.")
+                    records.append(tomlkit.item(stored))
 
         data = document.as_string().encode("utf-8")
         Config.from_toml(data.decode("utf-8"))
