@@ -10,7 +10,6 @@ from tomlkit.exceptions import TOMLKitError
 
 from endfield_helper.app.model import AppModel
 from endfield_helper.app.runtime import build_model
-from endfield_helper.automations.mock import demo_model
 from endfield_helper.config import Config
 from endfield_helper.config.document import ConfigDocument
 from endfield_helper.profiles.page import ProfilesPage
@@ -31,7 +30,7 @@ class MyApp(App):
     """Provide shared dependencies; pages own their own interactions."""
 
     TITLE = "Endfield Helper"
-    SUB_TITLE = "Mock workspace"
+    SUB_TITLE = "Workspace"
     BINDINGS: ClassVar[list[BindingType]] = [
         ("q", "quit", "Quit"),
         ("ctrl+s", "save_config", "Save"),
@@ -44,7 +43,6 @@ class MyApp(App):
         model: AppModel | None = None,
         *,
         document: ConfigDocument | None = None,
-        live_automations: bool = False,
         **kwargs,
     ):
         super().__init__(**kwargs)
@@ -56,10 +54,8 @@ class MyApp(App):
         )
         if model is not None:
             self.model = model
-        elif live_automations:
-            self.model = build_model(self.config, workspace_reporter(self))
         else:
-            self.model = demo_model(self.config)
+            self.model = build_model(self.config, workspace_reporter(self))
 
     def action_save_config(self) -> None:
         """Save workspace settings on request and surface conflicts in the TUI."""
@@ -120,8 +116,7 @@ class MyApp(App):
 def run_tui(config: Config, document: ConfigDocument | None) -> None:
     """Launch the workspace with real and mock automations."""
 
-    app = MyApp(config=config, document=document, live_automations=True)
-    app.sub_title = "Workspace"
+    app = MyApp(config=config, document=document)
     app.run()
 
 

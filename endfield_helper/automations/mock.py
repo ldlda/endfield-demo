@@ -4,9 +4,7 @@ import asyncio
 from enum import StrEnum
 from pathlib import Path
 
-from endfield_helper.app.model import AppModel
 from endfield_helper.automations.model import Automation, ClaimResult
-from endfield_helper.config import Config
 from endfield_helper.profiles.model import Profile
 
 
@@ -58,12 +56,3 @@ class MockAutomation(Automation):
     async def login(self, profile: Profile) -> None:
         await asyncio.sleep(self.delay)
         self.logged_in.add(self._identity(profile))
-
-
-def demo_model(config: Config) -> AppModel:
-    """Use real config records with an explicitly mocked Endfield implementation."""
-    return AppModel(
-        profiles=config.profiles,
-        tasks=config.tasks,
-        automations={"endfield": MockAutomation()},
-    )
