@@ -44,6 +44,7 @@ class MyApp(App):
         model: AppModel | None = None,
         *,
         document: ConfigDocument | None = None,
+        live_automations: bool = False,
         **kwargs,
     ):
         super().__init__(**kwargs)
@@ -53,7 +54,12 @@ class MyApp(App):
             if document
             else (config if config is not None else Config.default())
         )
-        self.model = model if model is not None else demo_model(self.config)
+        if model is not None:
+            self.model = model
+        elif live_automations:
+            self.model = build_model(self.config, workspace_reporter(self))
+        else:
+            self.model = demo_model(self.config)
 
     def action_save_config(self) -> None:
         """Save workspace settings on request and surface conflicts in the TUI."""
@@ -114,8 +120,7 @@ class MyApp(App):
 def run_tui(config: Config, document: ConfigDocument | None) -> None:
     """Launch the workspace with real and mock automations."""
 
-    app = MyApp(config=config, document=document)
-    app.model = build_model(config, workspace_reporter(app))
+    app = MyApp(config=config, document=document, live_automations=True)
     app.sub_title = "Workspace"
     app.run()
 
