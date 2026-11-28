@@ -200,7 +200,7 @@ async def claim_loop(
         tasks: list[asyncio.Task] = [
             asyncio.create_task(wait_for_manual_login(page, timeout=0)),
             asyncio.create_task(click_loop(page, report=report)),
-            asyncio.create_task(page.wait_for_event("close")),
+            asyncio.create_task(page.wait_for_event("close", timeout=0)),
         ]
 
         try:
@@ -291,18 +291,13 @@ async def manual_login(
         logger.info(
             "Manual login required. Waiting for user to log in and close the browser."
         )
-        await report(
-            f"Please log in manually and close the browser. You have {LOGIN_TIMEOUT_MS // (60 * 1000)} minute(s).",
-            title="Manual Login Required",
-            on_clicked=lambda: asyncio.create_task(focus_page(page)),
-        )
+        closed = asyncio.Event()
 
-        close_task = asyncio.create_task(
-            context.wait_for_event(
-                "close",
-                timeout=LOGIN_TIMEOUT_MS,
-            )
-        )
+        def mark_closed(_context: object = None) -> None:
+            closed.set()
+
+        # Register synchronously before reporting, which can suspend while closing.
+        context.on("close", mark_closed)
 
         async def notify_schedule_callback(remaining: float):
             minutes, seconds = divmod(ceil(remaining), 60)
@@ -313,17 +308,24 @@ async def manual_login(
                 on_clicked=lambda: asyncio.create_task(focus_page(page)),
             )
 
+        close_task = asyncio.create_task(closed.wait())
         wake_task = asyncio.create_task(
             notify_schedule(LOGIN_TIMEOUT_MS / 1000, callback=notify_schedule_callback)
         )
 
         try:
+            await report(
+                f"Please log in manually and close the browser. You have {LOGIN_TIMEOUT_MS // (60 * 1000)} minute(s).",
+                title="Manual Login Required",
+                on_clicked=lambda: asyncio.create_task(focus_page(page)),
+            )
             done, _ = await asyncio.wait(
                 {close_task, wake_task},
                 return_when=asyncio.FIRST_COMPLETED,
             )
             close_task_finished_first = close_task in done
         finally:
+            context.remove_listener("close", mark_closed)
             # Neither the reminder timer nor the close watcher may outlive login.
             for task in (close_task, wake_task):
                 if not task.done():
@@ -332,12 +334,6 @@ async def manual_login(
 
     if not close_task_finished_first:
         wake_task.result()
-        logger.warning("Manual login timed out.")
-        return False
-
-    try:
-        close_task.result()
-    except PlaywrightTimeoutError:
         logger.warning("Manual login timed out.")
         return False
 
