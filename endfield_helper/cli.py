@@ -13,28 +13,33 @@ from endfield_helper.tasks.cli import register_commands as register_task_command
 
 def main(
     *,
-    workspace_handler: Callable[[argparse.Namespace, argparse.ArgumentParser], int]
-    | None = None,
+    workspace_handler: Callable[[Path | None], int] | None = None,
 ) -> int:
     """Dispatch to the command handler selected by argparse."""
     parser = argparse.ArgumentParser(description="Open or run the Endfield workspace.")
     parser.add_argument("--config", type=Path, help="Path to the workspace TOML file.")
-    parser.set_defaults(handler=workspace_handler or open_workspace)
+
+    def dispatch_workspace(
+        args: argparse.Namespace, parser: argparse.ArgumentParser
+    ) -> int:
+        try:
+            return (workspace_handler or open_workspace)(args.config)
+        except (OSError, ValueError, TOMLKitError) as error:
+            parser.error(f"Could not open workspace: {error}")
+
+    parser.set_defaults(handler=dispatch_workspace)
     register_task_commands(parser.add_subparsers())
     args = parser.parse_args()
     return args.handler(args, parser)
 
 
-def open_workspace(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
+def open_workspace(config_path: Path | None) -> int:
     """Load the chosen workspace and start Textual."""
-    try:
-        document = ConfigDocument(args.config) if args.config is not None else None
-        config = document.config if document is not None else Config.default()
-        from endfield_helper.ui.app import run_tui
+    document = ConfigDocument(config_path) if config_path is not None else None
+    config = document.config if document is not None else Config.default()
+    from endfield_helper.ui.app import run_tui
 
-        run_tui(config, document)
-    except (OSError, ValueError, TOMLKitError) as error:
-        parser.error(f"Could not open workspace: {error}")
+    run_tui(config, document)
     return 0
 
 
