@@ -12,7 +12,9 @@ from textual.containers import Horizontal, VerticalScroll
 from textual.widgets import Button, Input, Label, Static
 
 from endfield_helper.app.model import AppModel
+from endfield_helper.profiles.directory_picker import ChromeProfilePicker
 from endfield_helper.profiles.model import Profile
+from endfield_helper.ui.components.directory_picker import DirectoryPicker
 
 
 class ProfileEditor(VerticalScroll):
@@ -20,9 +22,12 @@ class ProfileEditor(VerticalScroll):
 
     BINDINGS: ClassVar[list[BindingType]] = [("escape", "cancel", "Cancel")]
     DEFAULT_CSS = """
-    ProfileEditor { height: auto; }
+    ProfileEditor { height: 1fr; }
     #profile-form-title { text-style: bold; margin-bottom: 1; }
     ProfileEditor Input { margin-bottom: 1; }
+    ProfileEditor .profile-path-row { height: auto; }
+    ProfileEditor .profile-path-row Input { width: 1fr; }
+    ProfileEditor .profile-browse { width: 5; min-width: 5; margin-left: 1; }
     #profile-storage-note { height: auto; color: $text-muted; margin-bottom: 1; }
     #profile-form-error { height: auto; color: $error; }
     #profile-form-actions { height: auto; }
@@ -44,14 +49,26 @@ class ProfileEditor(VerticalScroll):
         yield Label("Name")
         yield Input(id="profile-name")
         yield Label("Browser data directory")
-        yield Input(
-            placeholder="e.g. browser-data/main",
-            id="profile-data-dir",
-        )
+        with Horizontal(classes="profile-path-row"):
+            yield Input(
+                placeholder="e.g. browser-data/main",
+                id="profile-data-dir",
+            )
+            yield Button(
+                "📁",
+                id="browse-data-dir",
+                classes="profile-browse",
+                tooltip="Browse browser data directories",
+            )
         yield Label("Chrome profile directory")
-        yield Input(
-            id="profile-directory",
-        )
+        with Horizontal(classes="profile-path-row"):
+            yield Input(id="profile-directory")
+            yield Button(
+                "📁",
+                id="browse-profile-dir",
+                classes="profile-browse",
+                tooltip="Choose an existing Chrome profile",
+            )
         yield Static(
             "Changing the browser path selects different login data.",
             id="profile-storage-note",
@@ -80,6 +97,66 @@ class ProfileEditor(VerticalScroll):
 
     def action_cancel(self) -> None:
         self.on_finish(None, self.editing_profile)
+
+    @on(Button.Pressed, "#browse-data-dir")
+    def browse_data_directory(self, event: Button.Pressed) -> None:
+        event.stop()
+        field = self.query_one("#profile-data-dir", Input)
+        try:
+            start = Path(field.value.strip()).expanduser().resolve()
+        except (OSError, RuntimeError, ValueError) as error:
+            self.query_one("#profile-form-error", Static).update(str(error))
+            return
+        while not start.is_dir() and start.parent != start:
+            start = start.parent
+        if not start.is_dir():
+            start = Path.cwd()
+
+        def selected(path: Path | None) -> None:
+            if path is not None:
+                field.value = str(path)
+
+        self.app.push_screen(DirectoryPicker(start), selected)
+
+    @on(Button.Pressed, "#browse-profile-dir")
+    def browse_chrome_profiles(self, event: Button.Pressed) -> None:
+        event.stop()
+        error = self.query_one("#profile-form-error", Static)
+        root_value = self.query_one("#profile-data-dir", Input).value.strip()
+        if not root_value:
+            error.update("Choose a browser data directory first.")
+            return
+        try:
+            root = Path(root_value).expanduser().resolve()
+            # Chromium's data root also contains cache and service directories.
+            directories = sorted(
+                (
+                    path.name
+                    for path in root.iterdir()
+                    if path.is_dir()
+                    and (
+                        path.name == "Default"
+                        or path.name.startswith("Profile ")
+                        or (path / "Preferences").is_file()
+                    )
+                ),
+                key=str.casefold,
+            )
+        except (OSError, RuntimeError, ValueError) as exc:
+            error.update(str(exc))
+            return
+        if not directories:
+            error.update(
+                "No Chrome profile folders found. You can enter a name manually."
+            )
+            return
+        error.update("")
+
+        def selected(name: str | None) -> None:
+            if name is not None:
+                self.query_one("#profile-directory", Input).value = name
+
+        self.app.push_screen(ChromeProfilePicker(root, directories), selected)
 
     @on(Button.Pressed, "#cancel-profile")
     def cancel(self, event: Button.Pressed) -> None:

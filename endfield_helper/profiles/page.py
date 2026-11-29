@@ -33,7 +33,8 @@ class ProfilesPage(TabPane):
     OptionList { scrollbar-gutter: stable; }
     ProfilesPage.compact #profile-workspace { layout: vertical; overflow-y: auto; }
     ProfilesPage.compact #profile-details,
-    ProfilesPage.compact #profile-overview { height: auto; }
+    ProfilesPage.compact #profile-overview,
+    ProfilesPage.compact ProfileEditor { height: auto; }
     ProfilesPage.compact #profile-sidebar {
         width: 100%; height: auto; margin: 0 0 1 0;
     }
