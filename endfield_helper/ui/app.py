@@ -5,6 +5,7 @@ from typing import ClassVar
 from textual import on
 from textual.app import App, ComposeResult
 from textual.binding import BindingType
+from textual.theme import Theme
 from textual.widgets import Footer, Header, Switch, TabbedContent
 from tomlkit.exceptions import TOMLKitError
 
@@ -58,6 +59,19 @@ class MyApp(App):
         self._initial_config = (
             self.config.model_dump(mode="json") if document is None else None
         )
+        configured_theme = self.config.ui.theme
+        if configured_theme is not None and configured_theme in self.available_themes:
+            self.theme = configured_theme
+        self._last_theme = self.theme
+
+    def on_mount(self) -> None:
+        self.theme_changed_signal.subscribe(self, self._record_theme, immediate=True)
+
+    def _record_theme(self, theme: Theme) -> None:
+        """Mark user theme changes dirty without recording the startup theme."""
+        if theme.name == self.theme and theme.name != self._last_theme:
+            self._last_theme = theme.name
+            self.config.ui.theme = theme.name
 
     def action_save_config(self) -> None:
         """Prompt only when there are edits that can be written."""

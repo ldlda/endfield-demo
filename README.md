@@ -45,6 +45,8 @@ On Windows, launch `endfield-helper-gui.exe` to open the workspace in the defaul
 
 The workspace shows automation reports in its **Logs** tab and in-app flyouts. Add `--notify` after `run` to enable ordinary desktop notifications for a CLI or background run. Windows controls when to show their banners.
 
+Choose a theme in **Settings → UI** or from Textual’s command palette. Ctrl+S saves the theme in the open TOML file under `[ui]`.
+
 Choose a daily local time for each schedule. The editor’s “Run task as soon as possible after a scheduled start is missed” checkbox sets `catch_up` and starts unchecked for new schedules. Omit the retry section to wait for the next scheduled run after failure. If you enable retries, count is the number of additional attempts, with a positive whole-second delay between them.
 
 Save schedule edits with Ctrl+S. On Windows, `schedule preview` shows one launch action per selected task. Registration, updates, and status currently support single-task schedules. Register a saved single-task schedule explicitly:

@@ -7,6 +7,7 @@ import tomlkit
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from endfield_helper.app.indexing import index_workspace
+from endfield_helper.config.ui import UISettings
 from endfield_helper.profiles.model import Profile
 from endfield_helper.schedules.model import Schedule
 from endfield_helper.tasks.model import Task
@@ -24,6 +25,7 @@ class Config(BaseModel):
     profiles: list[Profile] = Field(default_factory=list)
     tasks: list[Task] = Field(default_factory=list)
     schedules: list[Schedule] = Field(default_factory=list)
+    ui: UISettings = Field(default_factory=UISettings)
 
     @model_validator(mode="after")
     def validate_references(self) -> Self:

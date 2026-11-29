@@ -6,6 +6,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 import tomlkit
+from tomlkit.items import AoT
 
 from endfield_helper.config import Config
 
@@ -23,6 +24,21 @@ def _patch_record(table: MutableMapping, before: dict, changes: dict) -> None:
             _patch_record(table[key], before[key], value)
         else:
             table[key] = value
+
+
+def _patch_records(records: AoT, before: list, after: list) -> None:
+    """Patch a collection by stable ID so TOML comments stay with their record."""
+    previous = {record["id"]: record for record in before}
+    updated = {record["id"]: record for record in after}
+    if previous.keys() - updated.keys():
+        raise ValueError("Removing records is not supported by Save.")
+    by_id = {record["id"]: record for record in records}
+    for record_id, values in updated.items():
+        if record_id in by_id:
+            if values != previous[record_id]:
+                _patch_record(by_id[record_id], previous[record_id], values)
+        else:
+            records.append(tomlkit.item(values))
 
 
 class ConfigDocument:
@@ -43,34 +59,25 @@ class ConfigDocument:
     def save(self) -> bool:
         """Patch workspace records by stable ID, then replace the file."""
         current = self.config.model_dump(mode="json", exclude_none=True)
-        Config.model_validate(current)
+        stored_config = Config.model_validate(current)
         if current == self._baseline:
             return False
+        # Loaded paths are absolute in both snapshots. Resolve newly entered
+        # relative paths from the editor's working directory before writing.
+        stored_config.resolve_profile_paths(Path.cwd())
+        stored = stored_config.model_dump(mode="json", exclude_none=True)
         document = tomlkit.parse(self._original.decode("utf-8"))
-        for key in ("profiles", "tasks", "schedules"):
-            before = {record["id"]: record for record in self._baseline[key]}
-            after = {record["id"]: record for record in current[key]}
-            if before.keys() - after.keys():
-                raise ValueError("Removing records is not supported by Save.")
-            if before == after:
+        for key, values in stored.items():
+            if current[key] == self._baseline[key]:
                 continue
-            if key not in document:
-                document[key] = tomlkit.aot()
-            records = document[key]
-            by_id = {record["id"]: record for record in records}
-            for record_id, values in after.items():
-                previous = before.get(record_id, {})
-                if values == previous:
-                    continue
-                stored = values.copy()
-                if key == "profiles" and stored["data_dir"] != previous.get("data_dir"):
-                    # New editor paths currently refer to the workspace's working
-                    # directory. Store the same location for future launches.
-                    stored["data_dir"] = str(Path(stored["data_dir"]).resolve())
-                if record_id in by_id:
-                    _patch_record(by_id[record_id], previous, stored)
-                else:
-                    records.append(tomlkit.item(stored))
+            if isinstance(values, list):
+                if key not in document:
+                    document[key] = tomlkit.aot()
+                _patch_records(document[key], self._baseline[key], values)
+            else:
+                if key not in document:
+                    document[key] = tomlkit.table()
+                _patch_record(document[key], self._baseline[key], values)
 
         data = document.as_string().encode("utf-8")
         Config.from_toml(data.decode("utf-8"))
