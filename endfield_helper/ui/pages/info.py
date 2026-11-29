@@ -1,61 +1,63 @@
-"""Workspace information refreshed when the tab becomes visible."""
+"""Workspace dashboard with the active configuration and record counts."""
 
 from pathlib import Path
+from typing import Final
 
 from textual.app import ComposeResult
-from textual.containers import Container, VerticalScroll
-from textual.widgets import (
-    Static,
-    TabPane,
-)
+from textual.containers import VerticalScroll
+from textual.widgets import Static, TabPane
 
 from endfield_helper.config import Config
 
 
 class InfoPage(TabPane):
-    """Display configuration without depending on the task page."""
+    """Summarize the current workspace and where its edits can be saved."""
 
-    DEFAULT_CSS = "#profile-information { height: auto; }"
+    DEFAULT_CSS = """
+    InfoPage .info-heading { text-style: bold; }
+    InfoPage .info-section { height: auto; margin-bottom: 1; }
+    InfoPage #config-location { color: $text-muted; }
+    """
 
     def __init__(self, config: Config, *, config_path: Path | None = None) -> None:
         super().__init__("Info", id="info_tab")
-        self.config = config
-        self.config_path = config_path
+        self.config: Final = config
+        self.config_path: Final = config_path
 
     def compose(self) -> ComposeResult:
-        with VerticalScroll():
+        with VerticalScroll(can_focus=False):
+            yield Static("Configuration", classes="info-heading")
             yield Static(
-                f"Config file: {self.config_path}"
+                str(self.config_path)
                 if self.config_path is not None
-                else "Config: In-memory workspace",
+                else "In-memory workspace",
+                id="config-location",
+                classes="info-section",
                 markup=False,
             )
-            yield Static("", markup=False, id="workspace-summary")
-            yield Container(id="profile-information")
+            yield Static("Workspace", classes="info-heading")
+            yield Static("", classes="info-section", id="workspace-summary")
+            yield Static("Schedule coverage", classes="info-heading")
+            yield Static("", classes="info-section", id="schedule-coverage")
 
-    async def refresh_profiles(self) -> None:
-        """Read current records instead of keeping labels from initial compose."""
+    def refresh_summary(self) -> None:
+        """Read current settings each time Info becomes visible."""
+        config = self.config
         self.query_one("#workspace-summary", Static).update(
-            f"{len(self.config.profiles)} profiles · {len(self.config.tasks)} tasks · "
-            f"{len(self.config.schedules)} configured schedules"
+            f"Profiles {len(config.profiles)} · Tasks {len(config.tasks)} · "
+            f"Schedules {len(config.schedules)}"
         )
-        information = self.query_one("#profile-information", Container)
-        await information.remove_children()
-        if self.config.profiles:
-            await information.mount(
-                *(
-                    Static(
-                        f"\n{profile.name} · ID: {profile.id}\n"
-                        f"Data directory: {profile.data_dir}\nChrome profile: {profile.directory}",
-                        markup=False,
-                    )
-                    for profile in self.config.profiles
-                )
-            )
+        scheduled_tasks = {
+            task_id for schedule in config.schedules for task_id in schedule.task_ids
+        }
+        manual_tasks = sum(task.id not in scheduled_tasks for task in config.tasks)
+        self.query_one("#schedule-coverage", Static).update(
+            f"In a schedule {len(scheduled_tasks)} · Manual only {manual_tasks}"
+        )
 
-    async def on_mount(self) -> None:
-        await self.refresh_profiles()
+    def on_mount(self) -> None:
+        self.refresh_summary()
 
-    async def on_show(self) -> None:
+    def on_show(self) -> None:
         if self.is_mounted:
-            await self.refresh_profiles()
+            self.refresh_summary()
