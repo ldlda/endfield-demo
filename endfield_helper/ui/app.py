@@ -50,7 +50,7 @@ class MyApp(App):
         self.config = (
             document.config
             if document
-            else (config if config is not None else Config.default())
+            else (config if config is not None else Config.example())
         )
         if model is not None:
             self.model = model

@@ -12,6 +12,8 @@ from endfield_helper.profiles.model import Profile
 from endfield_helper.schedules.model import Schedule
 from endfield_helper.tasks.model import Task
 
+EXAMPLE_CONFIG = Path(__file__).with_name("config.example.toml")
+
 
 class Config(BaseModel):
     """Saved identities, runnable tasks, and optional daily schedules.
@@ -34,19 +36,9 @@ class Config(BaseModel):
         return self
 
     @classmethod
-    def default(cls) -> Self:
-        """Return a sample mock workspace, with no schedule selected."""
-        return cls(
-            profiles=[Profile.default()],
-            tasks=[
-                Task(
-                    id="endfield-default",
-                    name="Endfield — Default Profile",
-                    automation_id="endfield",
-                    profile_id="default",
-                )
-            ],
-        )
+    def example(cls) -> Self:
+        """Load the starter workspace with paths relative to the launch directory."""
+        return cls.from_toml(EXAMPLE_CONFIG.read_text(encoding="utf-8"))
 
     def as_toml(self) -> str:
         """Serialize paths and times as strings supported by TOML."""

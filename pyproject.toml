@@ -37,7 +37,6 @@ build-backend = "hatchling.build"
 only-include = [
   "endfield_helper",
   "resources/ef_icon.ico",
-  "config.example.toml",
   "LICENSE",
   "LICENSE-APACHE",
   "LICENSE-MIT",

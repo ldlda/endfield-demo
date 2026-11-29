@@ -1,7 +1,6 @@
 """Saved browser identities."""
 
 from pathlib import Path
-from typing import Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -34,13 +33,3 @@ class Profile(BaseModel):
         if not value.strip():
             raise ValueError("Choose a Chrome profile directory")
         return value
-
-    @classmethod
-    def default(cls) -> Self:
-        """Describe the existing project browser identity for the mock demo."""
-        return cls(
-            id="default",
-            name="Default Profile",
-            data_dir=Path("chrome-data-dir"),
-            directory="Default",
-        )

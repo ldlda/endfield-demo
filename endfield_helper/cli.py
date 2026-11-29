@@ -74,7 +74,7 @@ def main(
 def open_workspace(config_path: Path | None) -> int:
     """Load the chosen workspace and start Textual."""
     document = ConfigDocument(config_path) if config_path is not None else None
-    config = document.config if document is not None else Config.default()
+    config = document.config if document is not None else Config.example()
     from endfield_helper.ui.app import run_tui
 
     run_tui(config, document)

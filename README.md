@@ -29,16 +29,16 @@ Launch with `uv run endfield-helper` to open your per-user workspace. The first 
 
 Use `--config path/to/config.toml` to open another workspace, or `--in-memory` for a scratch session. Relative profile data directories in TOML resolve against the file’s parent. Press `Ctrl+S` to write edits back to that file. CLI commands use the same per-user config when you omit `--config`.
 
-Try the checked-in [example config](config.example.toml) directly, or copy it to customize your own.
+The first launch copies the checked-in [example config](endfield_helper/config/config.example.toml), including its sample schedule. You can copy it elsewhere to customize another workspace. Use `schedule register` to register it with Windows.
 
 ```powershell
-uv run endfield-helper --config config.example.toml
+uv run endfield-helper --config path/to/config.toml
 ```
 
 To run one configured task without opening the TUI, use its ID from TOML:
 
 ```sh
-uv run endfield-helper --config config.example.toml run endfield-main
+uv run endfield-helper --config path/to/config.toml run endfield-main
 ```
 
 The command runs the claim using the task's configured profile. It exits with 0 for success or an already claimed reward, 1 for a failed claim or required login, 2 for invalid arguments or configuration, and 130 when interrupted. Use the TUI's **Log in** action to authenticate the profile.

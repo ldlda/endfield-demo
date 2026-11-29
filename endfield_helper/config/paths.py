@@ -3,9 +3,10 @@
 import os
 import sys
 from pathlib import Path
+from shutil import copyfile
 from tempfile import NamedTemporaryFile
 
-from endfield_helper.config import Config
+from endfield_helper.config import EXAMPLE_CONFIG
 
 
 def default_config_path() -> Path:
@@ -32,7 +33,7 @@ def initialize_default_config(path: Path) -> None:
     with NamedTemporaryFile(dir=path.parent, delete=False) as temporary:
         staged = Path(temporary.name)
     try:
-        staged.write_text(Config.default().as_toml(), encoding="utf-8")
+        copyfile(EXAMPLE_CONFIG, staged)
         # Publish complete TOML without overwriting a simultaneous first launch.
         try:
             os.link(staged, path)

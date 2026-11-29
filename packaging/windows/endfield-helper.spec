@@ -7,6 +7,7 @@ project = source.parents[1]
 icon = project / "resources" / "ef_icon.ico"
 datas = [
     (str(icon), "endfield_helper/resources"),
+    (str(project / "endfield_helper/config/config.example.toml"), "endfield_helper/config"),
     *collect_data_files("textual"),
     *copy_metadata("endfield-helper"),
 ]
