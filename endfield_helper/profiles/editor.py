@@ -1,78 +1,85 @@
 """Profile settings form; saving metadata never changes browser files."""
 
+from collections.abc import Callable
 from pathlib import Path
-from typing import ClassVar
+from typing import ClassVar, Final
 from uuid import uuid4
 
 from textual import on
 from textual.app import ComposeResult
 from textual.binding import BindingType
 from textual.containers import Horizontal, VerticalScroll
-from textual.screen import ModalScreen
 from textual.widgets import Button, Input, Label, Static
 
 from endfield_helper.app.model import AppModel
 from endfield_helper.profiles.model import Profile
 
 
-class ProfileEditor(ModalScreen[Profile | None]):
+class ProfileEditor(VerticalScroll):
     """Create or replace profile settings while preserving an existing ID."""
 
     BINDINGS: ClassVar[list[BindingType]] = [("escape", "cancel", "Cancel")]
     DEFAULT_CSS = """
-    ProfileEditor { align: center middle; }
-    #profile-form {
-        width: 68; max-width: 100%; height: auto; max-height: 100%;
-        padding: 1 2; border: solid $accent; background: $surface;
-    }
+    ProfileEditor { height: auto; }
     #profile-form-title { text-style: bold; margin-bottom: 1; }
-    #profile-form Input { margin-bottom: 1; }
+    ProfileEditor Input { margin-bottom: 1; }
     #profile-storage-note { height: auto; color: $text-muted; margin-bottom: 1; }
-    #profile-form-error { min-height: 2; height: auto; color: $error; }
+    #profile-form-error { height: auto; color: $error; }
     #profile-form-actions { height: auto; }
     #profile-form-actions Button { width: 1fr; margin-right: 1; }
     """
 
-    def __init__(self, model: AppModel, profile: Profile | None = None) -> None:
-        super().__init__()
-        self.model = model
-        self.editing_profile = profile
+    def __init__(
+        self,
+        model: AppModel,
+        on_finish: Callable[[Profile | None, Profile | None], None],
+    ) -> None:
+        super().__init__(can_focus=False)
+        self.model: Final = model
+        self.on_finish: Final = on_finish
+        self.editing_profile: Profile | None = None
 
     def compose(self) -> ComposeResult:
-        profile = self.editing_profile
-        with VerticalScroll(id="profile-form"):
-            yield Static(
-                "Edit profile" if profile else "Add profile", id="profile-form-title"
-            )
-            yield Label("Name")
-            yield Input(value=profile.name if profile else "", id="profile-name")
-            yield Label("Browser data directory")
-            yield Input(
-                value=str(profile.data_dir) if profile else "",
-                placeholder="e.g. browser-data/main",
-                id="profile-data-dir",
-            )
-            yield Label("Chrome profile directory")
-            yield Input(
-                value=profile.directory if profile else "Default",
-                id="profile-directory",
-            )
-            yield Static(
-                "Changing a browser path selects different login data. "
-                "Saving this form does not create, copy, or move browser files.",
-                id="profile-storage-note",
-                markup=False,
-            )
-            yield Static("", id="profile-form-error", markup=False)
-            with Horizontal(id="profile-form-actions"):
-                yield Button("Cancel", id="cancel-profile")
-                yield Button("Save profile", variant="primary", id="save-profile")
+        yield Static("Edit profile", id="profile-form-title")
+        yield Label("Name")
+        yield Input(id="profile-name")
+        yield Label("Browser data directory")
+        yield Input(
+            placeholder="e.g. browser-data/main",
+            id="profile-data-dir",
+        )
+        yield Label("Chrome profile directory")
+        yield Input(
+            id="profile-directory",
+        )
+        yield Static(
+            "Changing the browser path selects different login data.",
+            id="profile-storage-note",
+            markup=False,
+        )
+        yield Static("", id="profile-form-error", markup=False)
+        with Horizontal(id="profile-form-actions"):
+            yield Button("Cancel", id="cancel-profile")
+            yield Button("Apply", variant="primary", id="save-profile")
 
-    def on_mount(self) -> None:
-        self.query_one("#profile-name", Input).focus()
+    def load_profile(self, profile: Profile | None) -> None:
+        """Load the current record, or reset the form for a new profile."""
+        self.editing_profile = profile
+        self.query_one("#profile-form-title", Static).update(
+            "Edit profile" if profile is not None else "Add profile"
+        )
+        self.query_one("#profile-name", Input).value = profile.name if profile else ""
+        self.query_one("#profile-data-dir", Input).value = (
+            str(profile.data_dir) if profile else ""
+        )
+        self.query_one("#profile-directory", Input).value = (
+            profile.directory if profile else "Default"
+        )
+        self.query_one("#profile-storage-note").display = profile is not None
+        self.query_one("#profile-form-error", Static).update("")
 
     def action_cancel(self) -> None:
-        self.dismiss(None)
+        self.on_finish(None, self.editing_profile)
 
     @on(Button.Pressed, "#cancel-profile")
     def cancel(self, event: Button.Pressed) -> None:
@@ -112,4 +119,4 @@ class ProfileEditor(ModalScreen[Profile | None]):
         except ValueError as exc:
             error.update(str(exc))
             return
-        self.dismiss(profile)
+        self.on_finish(profile, self.editing_profile)

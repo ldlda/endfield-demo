@@ -6,7 +6,7 @@ from textual.app import ComposeResult
 from textual.containers import Horizontal, VerticalScroll
 from textual.events import Resize
 from textual.message import Message
-from textual.widgets import Button, OptionList, Static, TabPane
+from textual.widgets import Button, Input, OptionList, Static, TabbedContent, TabPane
 from textual.widgets.option_list import Option
 
 from endfield_helper.app.model import AppModel
@@ -25,12 +25,15 @@ class ProfilesPage(TabPane):
     #profile-sidebar { width: 34; height: 1fr; margin-right: 2; }
     #profile-list { width: 100%; height: 1fr; }
     #profile-details { width: 1fr; height: 1fr; }
+    #profile-details > ContentSwitcher > TabPane { padding: 0; }
+    #profile-overview { height: 1fr; }
     #profile-title { text-style: bold; margin-bottom: 1; }
     #profile-settings, #profile-usage { height: auto; margin-bottom: 1; }
     #profile-status { height: auto; color: $text-muted; }
     OptionList { scrollbar-gutter: stable; }
     ProfilesPage.compact #profile-workspace { layout: vertical; overflow-y: auto; }
-    ProfilesPage.compact #profile-details { height: auto; overflow-y: hidden; }
+    ProfilesPage.compact #profile-details,
+    ProfilesPage.compact #profile-overview { height: auto; }
     ProfilesPage.compact #profile-sidebar {
         width: 100%; height: auto; margin: 0 0 1 0;
     }
@@ -56,22 +59,31 @@ class ProfilesPage(TabPane):
         super().__init__("Profiles", id="profiles_tab")
         self.model = model
         self.selected_profile_id: str | None = next(iter(model.profiles), None)
+        self._adding_profile = False
 
     def compose(self) -> ComposeResult:
         with Horizontal(id="profile-workspace"):
             with VerticalScroll(id="profile-sidebar", can_focus=False):
                 with ActionRow(id="profile-toolbar"):
                     yield Button("Add profile", variant="primary", id="add-profile")
-                    yield Button("Edit profile", id="edit-profile")
                 yield OptionList(id="profile-list")
-            with VerticalScroll(id="profile-details", can_focus=False):
-                yield Static(id="profile-title", markup=False)
-                yield Static(id="profile-settings", markup=False)
-                yield Static(id="profile-usage", markup=False)
-                yield Button("Create task for this profile", id="profile-create-task")
-                yield Static("", id="profile-status", markup=False)
+            with TabbedContent(id="profile-details", initial="profile-overview-pane"):
+                with (
+                    TabPane("Overview", id="profile-overview-pane"),
+                    VerticalScroll(id="profile-overview", can_focus=False),
+                ):
+                    yield Static(id="profile-title", markup=False)
+                    yield Static(id="profile-settings", markup=False)
+                    yield Static(id="profile-usage", markup=False)
+                    yield Button(
+                        "Create task for this profile", id="profile-create-task"
+                    )
+                    yield Static("", id="profile-status", markup=False)
+                with TabPane("Edit", id="profile-edit-pane"):
+                    yield ProfileEditor(self.model, self.finish_editor)
 
     def on_mount(self) -> None:
+        self.set_class(self.app.size.width < 78, "compact")
         self.refresh_profiles()
 
     def on_show(self) -> None:
@@ -122,7 +134,11 @@ class ProfilesPage(TabPane):
         self.query_one("#profile-title", Static).update(title)
         self.query_one("#profile-settings", Static).update(settings)
         self.query_one("#profile-usage", Static).update(usage)
-        self.query_one("#edit-profile", Button).disabled = profile is None
+        tabs = self.query_one("#profile-details", TabbedContent)
+        if profile is None and not self._adding_profile:
+            tabs.disable_tab("profile-edit-pane")
+        else:
+            tabs.enable_tab("profile-edit-pane")
         self.query_one("#profile-create-task", Button).display = profile is not None
 
     @on(Button.Pressed, "#profile-create-task")
@@ -134,10 +150,20 @@ class ProfilesPage(TabPane):
     @on(OptionList.OptionHighlighted, "#profile-list")
     def select_profile(self, event: OptionList.OptionHighlighted) -> None:
         event.stop()
-        # Ignore intermediate highlights emitted while rebuilding the list.
-        if event.option_index == event.option_list.highlighted:
-            self.selected_profile_id = event.option.id
-            self.show_profile()
+        # Ignore obsolete highlights from rebuilding the list after an edit.
+        if (
+            event.option_index != event.option_list.highlighted
+            or event.option.id == self.selected_profile_id
+        ):
+            return
+        self.selected_profile_id = event.option.id
+        self.show_profile()
+        if (
+            self.query_one("#profile-details", TabbedContent).active
+            == "profile-edit-pane"
+        ):
+            self._adding_profile = False
+            self.load_selected_profile()
 
     def profile_saved(
         self, profile: Profile | None, *, previous: Profile | None
@@ -153,20 +179,41 @@ class ProfilesPage(TabPane):
         self.query_one("#profile-status", Static).update("Profile updated.")
         self.post_message(self.Changed(profile.id, storage_changed))
 
-    @on(Button.Pressed)
-    def handle_action(self, event: Button.Pressed) -> None:
-        if event.button.id not in {"add-profile", "edit-profile"}:
-            return
-        event.stop()
+    def load_selected_profile(self) -> None:
         profile_id = self.selected_profile_id
-        previous = (
+        profile = (
             self.model.profiles.get(profile_id) if profile_id is not None else None
         )
-        if event.button.id == "add-profile":
-            previous = None
-        elif previous is None:
+        self.query_one(ProfileEditor).load_profile(profile)
+
+    @on(Button.Pressed, "#add-profile")
+    def add_profile(self, event: Button.Pressed) -> None:
+        event.stop()
+        self._adding_profile = True
+        self.query_one(ProfileEditor).load_profile(None)
+        tabs = self.query_one("#profile-details", TabbedContent)
+        tabs.enable_tab("profile-edit-pane")
+        tabs.active = "profile-edit-pane"
+        self.query_one("#profile-name", Input).focus()
+
+    @on(TabbedContent.TabActivated, "#profile-details")
+    def open_edit_tab(self, event: TabbedContent.TabActivated) -> None:
+        if (
+            event.pane.id != "profile-edit-pane"
+            or event.tabbed_content.active != event.pane.id
+        ):
             return
-        self.app.push_screen(
-            ProfileEditor(self.model, previous),
-            lambda saved: self.profile_saved(saved, previous=previous),
-        )
+        if not self._adding_profile:
+            self.load_selected_profile()
+        self.query_one("#profile-name", Input).focus()
+
+    def finish_editor(self, profile: Profile | None, previous: Profile | None) -> None:
+        self._adding_profile = False
+        # Move focus out before switching panes. A focused child activates its tab.
+        self.query_one("#add-profile", Button).focus()
+        self.query_one(
+            "#profile-details", TabbedContent
+        ).active = "profile-overview-pane"
+        self.profile_saved(profile, previous=previous)
+        if profile is None:
+            self.show_profile()
