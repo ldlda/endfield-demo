@@ -12,10 +12,10 @@ from textual.events import Resize
 from textual.widget import Widget
 from textual.widgets import (
     Button,
-    Label,
     OptionList,
     RichLog,
     Static,
+    TabbedContent,
     TabPane,
 )
 from textual.widgets.option_list import Option
@@ -41,6 +41,8 @@ class TasksPage(TabPane):
     #task-sidebar { width: 34; height: 1fr; margin-right: 2; }
     #task-list { width: 100%; height: 1fr; }
     #details { width: 1fr; height: 1fr; }
+    #details > ContentSwitcher > TabPane { padding: 0; }
+    #task-run-content { height: 1fr; }
     #task-title { text-style: bold; margin-bottom: 1; }
     #profile-detail { color: $text-muted; margin-bottom: 1; }
     #task-toolbar { height: auto; margin-bottom: 1; }
@@ -51,9 +53,8 @@ class TasksPage(TabPane):
     #status { height: 2; margin-bottom: 1; overflow-y: auto; }
     #activity { height: 1fr; min-height: 5; border: solid $border; }
     OptionList, RichLog { scrollbar-gutter: stable; }
-    .notice { color: $text-muted; margin-bottom: 1; }
     TasksPage.compact #workspace { layout: vertical; overflow-y: auto; }
-    TasksPage.compact #details { height: auto; overflow-y: hidden; }
+    TasksPage.compact #details, TasksPage.compact #task-run-content { height: auto; }
     TasksPage.compact #activity { height: 8; }
     TasksPage.compact #task-title, TasksPage.compact #actions { margin-bottom: 0; }
     TasksPage.compact #task-sidebar {
@@ -70,35 +71,39 @@ class TasksPage(TabPane):
         self.controls_factory = controls_factory
         self.selected_task_id: str | None = next(iter(model.tasks), None)
         self.busy = False
+        self._editor_finished = False
         self.status_by_task: dict[str, str] = {}
         self.results_by_task: dict[str, ClaimResult] = {}
 
     def compose(self) -> ComposeResult:
-        yield Label(
-            "Use Ctrl+S to write changes to an open config file.",
-            classes="notice",
-        )
         with Horizontal(id="workspace"):
             with VerticalScroll(id="task-sidebar", can_focus=False):
                 with ActionRow(id="task-toolbar"):
                     yield Button("Add task", variant="primary", id="add-task")
-                    yield Button("Edit task", id="edit-task")
                 yield OptionList(
                     *(Option(Text(t.name), id=t.id) for t in self.model.tasks.values()),
                     id="task-list",
                 )
-            with VerticalScroll(id="details", can_focus=False):
-                yield Static(id="task-title", markup=False)
-                with ActionRow(id="actions"):
-                    yield Button("Run now", variant="primary", id="run")
-                    yield Button("Log in", id="login")
-                    yield Button("Cancel", id="cancel", disabled=True)
-                yield Static("Select a task to get started.", id="status", markup=False)
-                yield Static(id="profile-detail", markup=False)
-                yield Container(id="automation-controls")
-                yield RichLog(id="activity", wrap=True, markup=False)
+            with TabbedContent(id="details", initial="task-run-pane"):
+                with (
+                    TabPane("Run", id="task-run-pane"),
+                    VerticalScroll(id="task-run-content", can_focus=False),
+                ):
+                    yield Static(id="task-title", markup=False)
+                    with ActionRow(id="actions"):
+                        yield Button("Run now", variant="primary", id="run")
+                        yield Button("Log in", id="login")
+                        yield Button("Cancel", id="cancel", disabled=True)
+                    yield Static(
+                        "Select a task to get started.", id="status", markup=False
+                    )
+                    yield Static(id="profile-detail", markup=False)
+                    yield Container(id="automation-controls")
+                    yield RichLog(id="activity", wrap=True, markup=False)
+                yield TabPane("Edit", id="task-edit-pane")
 
     def on_mount(self) -> None:
+        self.set_class(self.app.size.width < 78, "compact")
         self.show_task()
         self.refresh_controls()
 
@@ -172,10 +177,15 @@ class TasksPage(TabPane):
 
     def set_busy(self, busy: bool) -> None:
         self.busy = busy
-        for selector in ("#run", "#login", "#edit-task", "#task-list"):
+        for selector in ("#run", "#login", "#task-list"):
             self.query_one(selector).disabled = busy or self.selected_task_id is None
         self.query_one("#cancel", Button).disabled = not busy
         self.query_one("#add-task", Button).disabled = busy
+        tabs = self.query_one("#details", TabbedContent)
+        if busy:
+            tabs.disable_tab("task-edit-pane")
+        else:
+            tabs.enable_tab("task-edit-pane")
         self.query_one("#automation-controls").disabled = busy
 
     def report(self, message: str) -> None:
@@ -189,7 +199,7 @@ class TasksPage(TabPane):
         )
 
     @on(OptionList.OptionHighlighted, "#task-list")
-    def select_task(self, event: OptionList.OptionHighlighted) -> None:
+    async def select_task(self, event: OptionList.OptionHighlighted) -> None:
         event.stop()
         # Rebuilding options emits intermediate highlights. Only follow the
         # latest selection, so saving a new task does not jump back to row one.
@@ -200,6 +210,8 @@ class TasksPage(TabPane):
         self.selected_task_id = event.option.id
         self.show_task()
         self.refresh_controls()
+        if self.query_one("#details", TabbedContent).active == "task-edit-pane":
+            await self.mount_selected_editor()
 
     def task_saved(self, task: Task | None) -> None:
         """Refresh selection after the editor changes the shared in-memory model."""
@@ -218,20 +230,66 @@ class TasksPage(TabPane):
         self.report("Task updated.")
         self.refresh_controls()
 
+    async def mount_editor(
+        self, task: Task | None, *, profile_id: str | None = None
+    ) -> None:
+        pane = self.query_one("#task-edit-pane", TabPane)
+        async with self.batch():
+            await pane.remove_children()
+            await pane.mount(
+                TaskEditor(
+                    self.model,
+                    task,
+                    profile_id=profile_id,
+                    on_finish=self.finish_editor,
+                )
+            )
+        self._editor_finished = False
+
+    async def mount_selected_editor(self) -> None:
+        task_id = self.selected_task_id
+        task = self.model.tasks.get(task_id) if task_id is not None else None
+        await self.mount_editor(task)
+
+    async def add_task(self, *, profile_id: str | None = None) -> None:
+        """Open an inline creation form, optionally preselecting a profile."""
+        await self.mount_editor(None, profile_id=profile_id)
+        self.query_one("#details", TabbedContent).active = "task-edit-pane"
+
+    async def finish_editor(self, task: Task | None) -> None:
+        self._editor_finished = True
+        self.task_saved(task)
+        # Move focus out of the editor so Textual cannot reactivate its pane.
+        self.query_one("#add-task", Button).focus()
+        self.query_one("#details", TabbedContent).active = "task-run-pane"
+
+    @on(TabbedContent.TabActivated, "#details")
+    async def open_edit_tab(self, event: TabbedContent.TabActivated) -> None:
+        if (
+            event.pane.id != "task-edit-pane"
+            or event.tabbed_content.active != event.pane.id
+        ):
+            return
+        editor = event.pane.query(TaskEditor).first() if event.pane.children else None
+        if (
+            self._editor_finished
+            or editor is None
+            or (
+                editor.editing_task is not None
+                and editor.editing_task.id != self.selected_task_id
+            )
+        ):
+            await self.mount_selected_editor()
+        event.pane.query_one("#task-name").focus()
+
     @on(Button.Pressed)
-    def handle_action(self, event: Button.Pressed) -> None:
-        if event.button.id not in {"run", "login", "cancel", "add-task", "edit-task"}:
+    async def handle_action(self, event: Button.Pressed) -> None:
+        if event.button.id not in {"run", "login", "cancel", "add-task"}:
             return
         event.stop()
         task_id = self.selected_task_id
-        if event.button.id in {"add-task", "edit-task"} and not self.busy:
-            task = self.model.tasks.get(task_id) if task_id is not None else None
-            self.app.push_screen(
-                TaskEditor(
-                    self.model, task if event.button.id == "edit-task" else None
-                ),
-                self.task_saved,
-            )
+        if event.button.id == "add-task" and not self.busy:
+            await self.add_task()
             return
         if event.button.id == "cancel":
             self.workers.cancel_group(self, "task-action")

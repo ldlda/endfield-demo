@@ -1,5 +1,7 @@
 """Workspace information refreshed when the tab becomes visible."""
 
+from pathlib import Path
+
 from textual.app import ComposeResult
 from textual.containers import Container, VerticalScroll
 from textual.widgets import (
@@ -15,12 +17,19 @@ class InfoPage(TabPane):
 
     DEFAULT_CSS = "#profile-information { height: auto; }"
 
-    def __init__(self, config: Config):
+    def __init__(self, config: Config, *, config_path: Path | None = None) -> None:
         super().__init__("Info", id="info_tab")
         self.config = config
+        self.config_path = config_path
 
     def compose(self) -> ComposeResult:
         with VerticalScroll():
+            yield Static(
+                f"Config file: {self.config_path}"
+                if self.config_path is not None
+                else "Config: In-memory workspace",
+                markup=False,
+            )
             yield Static("", markup=False, id="workspace-summary")
             yield Container(id="profile-information")
 

@@ -6,7 +6,7 @@ from textual.app import ComposeResult
 from textual.containers import Horizontal, VerticalScroll
 from textual.events import Resize
 from textual.message import Message
-from textual.widgets import Button, Label, OptionList, Static, TabPane
+from textual.widgets import Button, OptionList, Static, TabPane
 from textual.widgets.option_list import Option
 
 from endfield_helper.app.model import AppModel
@@ -19,7 +19,6 @@ class ProfilesPage(TabPane):
     """Select saved identities and edit them through model actions."""
 
     DEFAULT_CSS = """
-    #profile-notice { color: $text-muted; margin-bottom: 1; }
     #profile-toolbar { height: auto; margin-bottom: 1; }
     #profile-toolbar Button { margin-right: 1; }
     #profile-workspace { height: 1fr; }
@@ -59,9 +58,6 @@ class ProfilesPage(TabPane):
         self.selected_profile_id: str | None = next(iter(model.profiles), None)
 
     def compose(self) -> ComposeResult:
-        yield Label(
-            "Use Ctrl+S to write changes to an open config file.", id="profile-notice"
-        )
         with Horizontal(id="profile-workspace"):
             with VerticalScroll(id="profile-sidebar", can_focus=False):
                 with ActionRow(id="profile-toolbar"):

@@ -5,7 +5,7 @@ from typing import ClassVar
 from textual import on
 from textual.app import App, ComposeResult
 from textual.binding import BindingType
-from textual.widgets import Footer, Header, TabbedContent
+from textual.widgets import Footer, Header, Switch, TabbedContent
 from tomlkit.exceptions import TOMLKitError
 
 from endfield_helper.app.model import AppModel
@@ -15,10 +15,9 @@ from endfield_helper.config.document import ConfigDocument
 from endfield_helper.profiles.page import ProfilesPage
 from endfield_helper.reporting.textual import LogPage, workspace_reporter
 from endfield_helper.schedules.page import SchedulePage
-from endfield_helper.tasks.editor import TaskEditor
-from endfield_helper.tasks.model import Task
 from endfield_helper.tasks.page import TasksPage
 from endfield_helper.ui.components.mock_controls import mock_controls_for
+from endfield_helper.ui.config_prompt import ConfigChoice, ConfigPrompt
 from endfield_helper.ui.pages import (
     AboutPage,
     InfoPage,
@@ -56,36 +55,83 @@ class MyApp(App):
             self.model = model
         else:
             self.model = build_model(self.config, workspace_reporter(self))
+        self._initial_config = (
+            self.config.model_dump(mode="json") if document is None else None
+        )
 
     def action_save_config(self) -> None:
-        """Save workspace settings on request and surface conflicts in the TUI."""
+        """Prompt only when there are edits that can be written."""
+        if isinstance(self.screen, ConfigPrompt):
+            return
         if self.document is None:
             self.notify(
-                "Open a TOML file with --config to save edits.", severity="warning"
+                "This workspace is in memory. Open a TOML file with --config to save edits.",
+                severity="warning",
             )
             return
+        if self.document.dirty and self.query_one("#confirm-save", Switch).value:
+            self.push_screen(
+                ConfigPrompt(self.document.path, quitting=False), self._finish_save
+            )
+            return
+        self._save_config()
+
+    def _finish_save(self, choice: ConfigChoice | None) -> None:
+        if choice == "save":
+            self._save_config()
+
+    def _save_config(self) -> bool:
+        """Write workspace edits and report whether it is safe to quit."""
+        if self.document is None:
+            return False
         try:
             changed = self.document.save()
         except (OSError, ValueError, TOMLKitError) as error:
             self.notify(str(error), title="Could not save", severity="error")
-            return
+            return False
         self.notify("Configuration saved." if changed else "No changes to save.")
+        return True
+
+    async def action_quit(self) -> None:
+        """Ask before discarding edits, including in an in-memory workspace."""
+        if isinstance(self.screen, ConfigPrompt):
+            return
+        document = self.document
+        dirty = (
+            document.dirty
+            if document is not None
+            else self.config.model_dump(mode="json") != self._initial_config
+        )
+        if not dirty:
+            self.exit()
+            return
+        self.push_screen(
+            ConfigPrompt(
+                document.path if document is not None else None, quitting=True
+            ),
+            self._finish_quit,
+        )
+
+    def _finish_quit(self, choice: ConfigChoice | None) -> None:
+        if choice == "discard" or (choice == "save" and self._save_config()):
+            self.exit()
 
     def compose(self) -> ComposeResult:
         yield Header(show_clock=True)
         yield Footer()
+        config_path = self.document.path if self.document is not None else None
         with TabbedContent(initial="tasks_tab"):
             yield TasksPage(self.model, controls_factory=mock_controls_for)
             yield ProfilesPage(self.model)
-            yield InfoPage(self.config)
+            yield InfoPage(self.config, config_path=config_path)
             yield SettingsPage()
-            yield SchedulePage(self.config)
+            yield SchedulePage(self.config, config_path=config_path)
             yield LogPage()
             yield AboutPage()
 
     @on(ProfilesPage.CreateTask)
-    def create_profile_task(self, event: ProfilesPage.CreateTask) -> None:
-        """Keep Profiles open on cancel and show the new task after save."""
+    async def create_profile_task(self, event: ProfilesPage.CreateTask) -> None:
+        """Open task creation in Tasks with the originating profile selected."""
         event.stop()
         tasks_page = self.query_one(TasksPage)
         if tasks_page.busy:
@@ -95,14 +141,8 @@ class MyApp(App):
             )
             return
 
-        def show_saved(task: Task | None) -> None:
-            if task is not None:
-                self.query_one(TabbedContent).active = "tasks_tab"
-                tasks_page.task_saved(task)
-
-        self.push_screen(
-            TaskEditor(self.model, profile_id=event.profile_id), show_saved
-        )
+        self.query_one(TabbedContent).active = "tasks_tab"
+        await tasks_page.add_task(profile_id=event.profile_id)
 
     @on(ProfilesPage.Changed)
     def profile_changed(self, event: ProfilesPage.Changed) -> None:

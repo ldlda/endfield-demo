@@ -35,6 +35,11 @@ class ConfigDocument:
         self.config.resolve_profile_paths(self.path.parent)
         self._baseline = self.config.model_dump(mode="json", exclude_none=True)
 
+    @property
+    def dirty(self) -> bool:
+        """Whether the workspace differs from the last loaded or saved values."""
+        return self.config.model_dump(mode="json", exclude_none=True) != self._baseline
+
     def save(self) -> bool:
         """Patch workspace records by stable ID, then replace the file."""
         current = self.config.model_dump(mode="json", exclude_none=True)
