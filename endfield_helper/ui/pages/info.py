@@ -1,11 +1,15 @@
 """Workspace dashboard with the active configuration and record counts."""
 
+import os
+import subprocess
+import sys
 from pathlib import Path
 from typing import Final
 
+from textual import on
 from textual.app import ComposeResult
 from textual.containers import VerticalScroll
-from textual.widgets import Static, TabPane
+from textual.widgets import Button, Static, TabPane
 
 from endfield_helper.config import Config
 
@@ -26,7 +30,14 @@ class InfoPage(TabPane):
 
     def compose(self) -> ComposeResult:
         with VerticalScroll(can_focus=False):
-            yield Static("Configuration", classes="info-heading")
+            if self.config_path is None:
+                yield Static("Configuration", classes="info-heading")
+            else:
+                yield Button(
+                    "Open configuration",
+                    id="open-config",
+                    tooltip="Open the active TOML file in its associated app",
+                )
             yield Static(
                 str(self.config_path)
                 if self.config_path is not None
@@ -39,6 +50,26 @@ class InfoPage(TabPane):
             yield Static("", classes="info-section", id="workspace-summary")
             yield Static("Schedule coverage", classes="info-heading")
             yield Static("", classes="info-section", id="schedule-coverage")
+
+    @on(Button.Pressed, "#open-config")
+    def open_config(self) -> None:
+        """Open the same file that workspace Save writes to."""
+        path = self.config_path
+        if path is None:
+            return
+        try:
+            if not path.is_file():
+                raise FileNotFoundError(f"Configuration file is missing: {path}")
+            if sys.platform == "win32":
+                os.startfile(path)
+            else:
+                subprocess.Popen(
+                    ["open" if sys.platform == "darwin" else "xdg-open", str(path)]
+                )
+        except OSError as error:
+            self.notify(
+                str(error), title="Could not open configuration", severity="error"
+            )
 
     def refresh_summary(self) -> None:
         """Read current settings each time Info becomes visible."""
