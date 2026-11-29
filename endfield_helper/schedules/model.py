@@ -1,9 +1,9 @@
 """Saved schedules and timing policies."""
 
 from datetime import time
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class DailyAt(BaseModel):
@@ -33,7 +33,7 @@ class Retry(BaseModel):
 
 
 class Schedule(BaseModel):
-    """Desired timing and execution policy for one task; no OS task is created.
+    """Desired timing and execution policy shared by one or more tasks.
 
     Catch-up means one run when available after missing one or more scheduled
     runs. Omitting retry means waiting for the next scheduled run after failure.
@@ -44,7 +44,26 @@ class Schedule(BaseModel):
 
     id: str = Field(min_length=1)
     name: str = Field(min_length=1)
-    task_id: str = Field(min_length=1)
+    task_ids: list[Annotated[str, Field(min_length=1)]] = Field(min_length=1)
     timing: DailyAt
     catch_up: bool = Field(strict=True)
     retry: Retry | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def migrate_task_id(cls, value: object) -> object:
+        """Normalize the legacy single-task spelling at the config boundary."""
+        if not isinstance(value, dict) or "task_id" not in value:
+            return value
+        if "task_ids" in value:
+            raise ValueError("Specify task_ids or legacy task_id, not both")
+        migrated = dict(value)
+        migrated["task_ids"] = [migrated.pop("task_id")]
+        return migrated
+
+    @field_validator("task_ids")
+    @classmethod
+    def unique_task_ids(cls, values: list[str]) -> list[str]:
+        if len(values) != len(set(values)):
+            raise ValueError("Select each task only once")
+        return values

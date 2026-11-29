@@ -17,7 +17,7 @@ profile_id = "main"
 [[schedules]]
 id = "evening"
 name = "Evening sign-in"
-task_id = "endfield-main"
+task_ids = ["endfield-main"]
 catch_up = true
 
 [schedules.timing]

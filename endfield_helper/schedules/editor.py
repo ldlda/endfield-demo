@@ -7,7 +7,7 @@ from textual.app import ComposeResult
 from textual.binding import BindingType
 from textual.containers import Horizontal, VerticalScroll
 from textual.screen import ModalScreen
-from textual.widgets import Button, Input, Label, Select, Static
+from textual.widgets import Button, Input, Label, Select, SelectionList, Static
 
 from endfield_helper.schedules.model import Schedule
 from endfield_helper.tasks.model import Task
@@ -21,6 +21,7 @@ class ScheduleEditor(ModalScreen[Schedule | None]):
     ScheduleEditor > VerticalScroll { width: 64; max-width: 100%; height: auto;
         max-height: 95%; padding: 1 2; background: $surface; border: round $accent; }
     ScheduleEditor Horizontal { height: auto; }
+    ScheduleEditor SelectionList { height: auto; max-height: 8; }
     """
     BINDINGS: ClassVar[list[BindingType]] = [("escape", "cancel", "Cancel")]
 
@@ -34,11 +35,12 @@ class ScheduleEditor(ModalScreen[Schedule | None]):
         with VerticalScroll():
             yield Label("Schedule name")
             yield Input(self.schedule.name, id="schedule-name")
-            yield Label("Task")
-            yield Select(
-                [(task.name, task.id) for task in self.tasks],
-                value=self.schedule.task_id,
-                allow_blank=False,
+            yield Label("Tasks")
+            yield SelectionList[str](
+                *(
+                    (task.name, task.id, task.id in self.schedule.task_ids)
+                    for task in self.tasks
+                ),
                 id="schedule-task",
             )
             yield Label("Daily local time (HH:MM or HH:MM:SS)")
@@ -76,7 +78,9 @@ class ScheduleEditor(ModalScreen[Schedule | None]):
                 {
                     "id": self.schedule.id,
                     "name": self.query_one("#schedule-name", Input).value.strip(),
-                    "task_id": self.query_one("#schedule-task", Select).value,
+                    "task_ids": self.query_one(
+                        "#schedule-task", SelectionList
+                    ).selected,
                     "timing": {
                         "at": self.query_one("#schedule-time", Input).value.strip()
                     },

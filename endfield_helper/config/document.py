@@ -12,10 +12,12 @@ from endfield_helper.config import Config
 
 def _patch_record(table: MutableMapping, before: dict, changes: dict) -> None:
     """Apply field changes to the existing TOML tables to retain comments."""
-    for key in (before.keys() - changes.keys()) & table.keys():
+    # The raw table can contain legacy keys already normalized by the model.
+    removed = table.keys() - changes.keys()
+    for key in removed:
         del table[key]
     for key, value in changes.items():
-        if value == before.get(key):
+        if value == before.get(key) and (key in table or not removed):
             continue
         if isinstance(value, dict) and key in before and key in table:
             _patch_record(table[key], before[key], value)
@@ -53,6 +55,8 @@ class ConfigDocument:
             by_id = {record["id"]: record for record in records}
             for record_id, values in after.items():
                 previous = before.get(record_id, {})
+                if values == previous:
+                    continue
                 stored = values.copy()
                 if key == "profiles" and stored["data_dir"] != previous.get("data_dir"):
                     # New editor paths currently refer to the workspace's working

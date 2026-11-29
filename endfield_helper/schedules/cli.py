@@ -9,6 +9,7 @@ from tomlkit.exceptions import TOMLKitError
 from endfield_helper.config import Config
 from endfield_helper.schedules.windows import (
     build_action,
+    query_schedule,
     register_schedule,
     update_schedule,
 )
@@ -38,6 +39,12 @@ def register_commands(commands: argparse._SubParsersAction) -> None:
     )
     update.add_argument("schedule_id", help="Schedule ID from the configuration.")
     update.set_defaults(handler=_update)
+    status = subcommands.add_parser("status", help="Read an existing Windows task.")
+    status.add_argument("schedule_id", help="Schedule ID from the configuration.")
+    status.add_argument(
+        "--xml", action="store_true", help="Print the effective Windows task XML."
+    )
+    status.set_defaults(handler=_status)
 
 
 def _load_schedule(args: argparse.Namespace, parser: argparse.ArgumentParser):
@@ -59,12 +66,15 @@ def _load_schedule(args: argparse.Namespace, parser: argparse.ArgumentParser):
 def _preview(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
     config_path, schedule = _load_schedule(args, parser)
     try:
-        action = build_action(config_path, schedule)
+        actions = [
+            {"task_id": task_id, **asdict(build_action(config_path, task_id))}
+            for task_id in schedule.task_ids
+        ]
     except (OSError, ValueError) as error:
         parser.error(str(error))
     print(
         json.dumps(
-            {"schedule": schedule.model_dump(mode="json"), "action": asdict(action)},
+            {"schedule": schedule.model_dump(mode="json"), "actions": actions},
             indent=2,
         )
     )
@@ -90,4 +100,23 @@ def _update(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
     except (OSError, ValueError) as error:
         parser.error(str(error))
     print(f"Updated: {name}")
+    return 0
+
+
+def _status(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
+    config_path, schedule = _load_schedule(args, parser)
+    try:
+        task = query_schedule(config_path, schedule)
+    except (OSError, ValueError) as error:
+        parser.error(str(error))
+    if args.xml:
+        print(task.xml)
+        return 0
+
+    print(f"Task: {task.path}")
+    print(f"State: {task.state} ({'enabled' if task.enabled else 'disabled'})")
+    print(f"Last run: {task.last_run or 'Never'}")
+    if task.last_run is not None:
+        print(f"Last result: 0x{task.last_result & 0xFFFFFFFF:08X}")
+    print(f"Next run: {task.next_run or 'None scheduled'}")
     return 0

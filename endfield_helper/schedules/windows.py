@@ -23,6 +23,7 @@ TASK_INSTANCES_PARALLEL = 0
 TASK_FOLDER = r"\Endfield Helper"
 COM_FILE_NOT_FOUND = 0x80070002
 COM_ALREADY_EXISTS = 0x800700B7
+TASK_STATES = {0: "Unknown", 1: "Disabled", 2: "Queued", 3: "Ready", 4: "Running"}
 
 
 @dataclass(frozen=True)
@@ -34,7 +35,56 @@ class WindowsExecAction:
     working_directory: str
 
 
-def build_action(config_path: Path, schedule: Schedule) -> WindowsExecAction:
+@dataclass(frozen=True)
+class WindowsTaskStatus:
+    """Runtime state and effective definition read from Task Scheduler."""
+
+    path: str
+    state: str
+    enabled: bool
+    last_run: datetime | None
+    last_result: int
+    next_run: datetime | None
+    xml: str
+
+
+def _task_time(value: datetime | None) -> datetime | None:
+    """COM uses a zero DATE, in 1899, when a task has no run time."""
+    return value if value is not None and value.year > 1899 else None
+
+
+def query_schedule(config_path: Path, schedule: Schedule) -> WindowsTaskStatus:
+    """Read the registered task without generating or applying any settings."""
+    if sys.platform != "win32":
+        raise ValueError("Windows Task Scheduler requires Windows.")
+    _single_task_id(schedule)
+    from pywintypes import com_error
+    from win32com.client import Dispatch
+
+    name = _task_name(config_path, schedule.id)
+    path = f"{TASK_FOLDER}\\{name}"
+    try:
+        service = Dispatch("Schedule.Service")
+        service.Connect()
+        task = service.GetFolder(TASK_FOLDER).GetTask(name)
+        return WindowsTaskStatus(
+            path=task.Path,
+            state=TASK_STATES.get(task.State, "Unknown"),
+            enabled=bool(task.Enabled),
+            last_run=_task_time(task.LastRunTime),
+            last_result=task.LastTaskResult,
+            next_run=_task_time(task.NextRunTime),
+            xml=task.Xml,
+        )
+    except com_error as error:
+        if _com_status(error) == COM_FILE_NOT_FOUND:
+            raise ValueError(f"Windows task is not registered: {path}") from error
+        raise ValueError(
+            f"Windows Task Scheduler: {_com_error_message(error)}"
+        ) from error
+
+
+def build_action(config_path: Path, task_id: str) -> WindowsExecAction:
     """Use the current installation's console-free task entry point."""
     if sys.platform != "win32":
         raise ValueError("Windows Task Scheduler actions require Windows.")
@@ -45,9 +95,18 @@ def build_action(config_path: Path, schedule: Schedule) -> WindowsExecAction:
     config_path = config_path.resolve()
     # Task Scheduler takes the executable and its argument string separately.
     arguments = subprocess.list2cmdline(
-        ["--config", str(config_path), "run", "--", schedule.task_id]
+        ["--config", str(config_path), "run", "--", task_id]
     )
     return WindowsExecAction(str(launcher), arguments, str(config_path.parent))
+
+
+def _single_task_id(schedule: Schedule) -> str:
+    """Keep existing registration identities until pair reconciliation is available."""
+    if len(schedule.task_ids) != 1:
+        raise ValueError(
+            "Windows registration and status currently require one task per schedule. Use schedule preview to inspect multiple actions."
+        )
+    return schedule.task_ids[0]
 
 
 def _task_name(config_path: Path, schedule_id: str) -> str:
@@ -168,7 +227,7 @@ def update_schedule(config_path: Path, schedule: Schedule) -> str:
 
 
 def _submit_schedule(config_path: Path, schedule: Schedule, operation: int) -> str:
-    action = build_action(config_path, schedule)
+    action = build_action(config_path, _single_task_id(schedule))
     retry = schedule.retry
     if retry is not None and not 60 <= retry.delay_seconds <= 31 * 86400:
         raise ValueError(

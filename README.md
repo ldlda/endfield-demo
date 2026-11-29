@@ -21,7 +21,7 @@ You can also launch it with `uv run python -m endfield_helper.ui.app`.
 
 - A **Profile** describes a saved identity: its label, browser user-data directory, and Chrome subprofile directory.
 - A **Task** references one profile and one automation implementation, such as `endfield`.
-- A **Schedule** references one task. Several schedules can reference the same task; tasks can also run manually with no schedule.
+- A **Schedule** references one or more tasks through `task_ids`. A task can belong to several schedules or run manually. Older schedules with a single `task_id` still load.
 
 Profiles contain the browser settings Endfield needs today. The automation interprets those settings; the UI never chooses a different identity implicitly.
 
@@ -47,7 +47,7 @@ The workspace shows automation reports in its **Logs** tab and in-app flyouts. A
 
 The time and retry values in the example are examples, not selected defaults. A schedule requires an explicit daily local time and catch-up choice. Catch-up means one run when available after missing one or more scheduled runs. Omit the retry section to wait for the next scheduled run after failure; otherwise, count is the number of additional attempts, with a positive whole-second delay between them.
 
-Save schedule edits with Ctrl+S. On Windows, register a saved schedule explicitly:
+Save schedule edits with Ctrl+S. On Windows, `schedule preview` shows one launch action per selected task. Registration, updates, and status currently support single-task schedules. Register a saved single-task schedule explicitly:
 
 ```powershell
 uv run endfield-helper --config config.toml schedule register evening
@@ -56,6 +56,8 @@ uv run endfield-helper --config config.toml schedule register evening
 Add `--validate-only` to check the definition with Windows before registering. Registration creates a daily task for the signed-in user. It requires a new task name, so repeat registration of the same schedule from the same config returns an error. Existing flat schedule records must move `kind` and `at` under `timing` and explicitly choose `catch_up`.
 
 After saving edits to a registered schedule, run `uv run endfield-helper --config config.toml schedule update evening` to apply them to Windows. The update uses the same config path and schedule ID, preserves whether the task is enabled, and replaces the other Windows task settings with the generated definition.
+
+Run `uv run endfield-helper --config config.toml schedule status evening` to read the state and run history summary from Windows. Add `--xml` to see the effective actions, triggers, and settings stored in Task Scheduler.
 
 ## Run the existing browser workflow
 

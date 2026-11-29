@@ -60,8 +60,7 @@ def index_workspace(
         if task.profile_id not in index.profiles:
             raise ValueError(f"Unknown profile for task {task.id}: {task.profile_id}")
     for schedule in index.schedules.values():
-        if schedule.task_id not in index.tasks:
-            raise ValueError(
-                f"Unknown task for schedule {schedule.id}: {schedule.task_id}"
-            )
+        for task_id in schedule.task_ids:
+            if task_id not in index.tasks:
+                raise ValueError(f"Unknown task for schedule {schedule.id}: {task_id}")
     return index

@@ -41,7 +41,7 @@ class SchedulePage(TabPane):
                     else "Skip missed starts"
                 )
                 yield Static(
-                    f"{schedule.name}: {schedule.task_id}\n"
+                    f"{schedule.name}: {', '.join(schedule.task_ids)}\n"
                     f"Daily at {schedule.timing.at.isoformat()} (local time)\n"
                     f"{catch_up} · {retry}",
                     markup=False,
