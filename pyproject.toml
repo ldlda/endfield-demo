@@ -33,6 +33,18 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel.force-include]
 "resources/ef_icon.ico" = "endfield_helper/resources/ef_icon.ico"
 
+[tool.hatch.build.targets.sdist]
+only-include = [
+  "endfield_helper",
+  "resources/ef_icon.ico",
+  "config.example.toml",
+  "LICENSE",
+  "LICENSE-APACHE",
+  "LICENSE-MIT",
+  "README.md",
+  "pyproject.toml",
+]
+
 [dependency-groups]
 packaging = [
     "pyinstaller>=6.22.3",
