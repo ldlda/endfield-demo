@@ -58,11 +58,15 @@ def query_schedule(config_path: Path, schedule: Schedule) -> WindowsTaskStatus:
     if sys.platform != "win32":
         raise ValueError("Windows Task Scheduler requires Windows.")
     _single_task_id(schedule)
+    from pythoncom import CoInitialize, CoUninitialize
     from pywintypes import com_error
     from win32com.client import Dispatch
 
     name = _task_name(config_path, schedule.id)
     path = f"{TASK_FOLDER}\\{name}"
+    # Textual can query from a worker thread, which needs its own COM apartment.
+    CoInitialize()
+    service = task = None
     try:
         service = Dispatch("Schedule.Service")
         service.Connect()
@@ -78,10 +82,14 @@ def query_schedule(config_path: Path, schedule: Schedule) -> WindowsTaskStatus:
         )
     except com_error as error:
         if _com_status(error) == COM_FILE_NOT_FOUND:
-            raise ValueError(f"Windows task is not registered: {path}") from error
-        raise ValueError(
-            f"Windows Task Scheduler: {_com_error_message(error)}"
-        ) from error
+            message = f"Windows task is not registered: {path}"
+        else:
+            message = f"Windows Task Scheduler: {_com_error_message(error)}"
+    finally:
+        # Release COM proxies before tearing down the worker's apartment.
+        task = service = None
+        CoUninitialize()
+    raise ValueError(message)
 
 
 def build_action(config_path: Path, task_id: str) -> WindowsExecAction:
