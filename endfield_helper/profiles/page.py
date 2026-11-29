@@ -3,7 +3,7 @@
 from rich.text import Text
 from textual import on
 from textual.app import ComposeResult
-from textual.containers import VerticalScroll
+from textual.containers import Horizontal, VerticalScroll
 from textual.events import Resize
 from textual.message import Message
 from textual.widgets import Button, Label, OptionList, Static, TabPane
@@ -23,16 +23,19 @@ class ProfilesPage(TabPane):
     #profile-toolbar { height: auto; margin-bottom: 1; }
     #profile-toolbar Button { margin-right: 1; }
     #profile-workspace { height: 1fr; }
-    #profile-list { width: 34; max-width: 40%; height: 1fr; margin-right: 2; }
+    #profile-sidebar { width: 34; height: 1fr; margin-right: 2; }
+    #profile-list { width: 100%; height: 1fr; }
     #profile-details { width: 1fr; height: 1fr; }
     #profile-title { text-style: bold; margin-bottom: 1; }
     #profile-settings, #profile-usage { height: auto; margin-bottom: 1; }
     #profile-status { height: auto; color: $text-muted; }
     OptionList { scrollbar-gutter: stable; }
-    ProfilesPage.compact #profile-workspace { layout: vertical; }
-    ProfilesPage.compact #profile-list {
-        width: 100%; max-width: 100%; height: 3; margin: 0 0 1 0;
+    ProfilesPage.compact #profile-workspace { layout: vertical; overflow-y: auto; }
+    ProfilesPage.compact #profile-details { height: auto; overflow-y: hidden; }
+    ProfilesPage.compact #profile-sidebar {
+        width: 100%; height: auto; margin: 0 0 1 0;
     }
+    ProfilesPage.compact #profile-list { height: 5; }
     """
 
     class CreateTask(Message):
@@ -59,11 +62,12 @@ class ProfilesPage(TabPane):
         yield Label(
             "Use Ctrl+S to write changes to an open config file.", id="profile-notice"
         )
-        with ActionRow(id="profile-toolbar"):
-            yield Button("Add profile", variant="primary", id="add-profile")
-            yield Button("Edit profile", id="edit-profile")
-        with ActionRow(id="profile-workspace"):
-            yield OptionList(id="profile-list")
+        with Horizontal(id="profile-workspace"):
+            with VerticalScroll(id="profile-sidebar", can_focus=False):
+                with ActionRow(id="profile-toolbar"):
+                    yield Button("Add profile", variant="primary", id="add-profile")
+                    yield Button("Edit profile", id="edit-profile")
+                yield OptionList(id="profile-list")
             with VerticalScroll(id="profile-details", can_focus=False):
                 yield Static(id="profile-title", markup=False)
                 yield Static(id="profile-settings", markup=False)
