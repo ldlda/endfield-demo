@@ -103,7 +103,7 @@ class MyApp(App):
             else self.config.model_dump(mode="json") != self._initial_config
         )
         if not dirty:
-            self.exit()
+            await self._quit_workspace()
             return
         self.push_screen(
             ConfigPrompt(
@@ -112,9 +112,14 @@ class MyApp(App):
             self._finish_quit,
         )
 
-    def _finish_quit(self, choice: ConfigChoice | None) -> None:
+    async def _finish_quit(self, choice: ConfigChoice | None) -> None:
         if choice == "discard" or (choice == "save" and self._save_config()):
-            self.exit()
+            await self._quit_workspace()
+
+    async def _quit_workspace(self) -> None:
+        """Let active browser work unwind before Textual shuts down its workers."""
+        await self.query_one(TasksPage).action_cancel_run()
+        self.exit()
 
     def compose(self) -> ComposeResult:
         yield Header(show_clock=True)

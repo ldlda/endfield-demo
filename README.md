@@ -9,7 +9,7 @@ uv sync
 uv run endfield-helper
 ```
 
-The workspace starts with a real Endfield task. Install Chromium with `uv run playwright install chromium` before running it. Use Log in to open the selected profile, then close the browser to retry the claim. Choose the `mock` automation when adding or editing a task to try the interface without opening a browser. The Profiles tab supports adding and editing saved browser identities: name, browser data directory, and Chrome profile directory. Its forms only change settings; they do not create or move browser files. Renaming preserves profile IDs and existing task links. Changing browser paths selects different login data, and profiles cannot be edited while an action is using them.
+The workspace starts with a real Endfield task. Install Chromium with `uv run playwright install chromium` before running it. Use Log in to open the selected profile. After signing in and closing the browser, choose Run now to claim. Choose the `mock` automation when adding or editing a task to try the interface without opening a browser. The Profiles tab supports adding and editing saved browser identities: name, browser data directory, and Chrome profile directory. Its forms only change settings; they do not create or move browser files. Renaming preserves profile IDs and existing task links. Changing browser paths selects different login data, and profiles cannot be edited while an action is using them.
 
 Add/edit task forms let you choose a name, automation, and saved profile. Add task preselects an automation or profile when only one is available. Starting from the Profiles tab preselects that specific profile. Profile and task edits keep IDs stable. Press Ctrl+S to save them to an open TOML file before closing the app.
 

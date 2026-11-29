@@ -23,6 +23,7 @@ from playwright.async_api import (
     TimeoutError as PlaywrightTimeoutError,
 )
 
+from endfield_helper.automations.endfield import LOGIN_TIMEOUT_MINUTES
 from endfield_helper.automations.model import ClaimResult
 from endfield_helper.profiles.model import Profile
 from endfield_helper.reporting import Reporter
@@ -38,7 +39,7 @@ CHROME_DATA_DIR = (
     Path(os.environ.get("LDA_CHROME_DATA_DIR") or ROOT_DIR) / "chrome-data-dir"
 )
 
-LOGIN_TIMEOUT_MS = 30 * 60 * 1000
+LOGIN_TIMEOUT_MS = LOGIN_TIMEOUT_MINUTES * 60 * 1000
 CLAIM_TIMEOUT_MS = 90 * 1000
 
 URL = "https://game.skport.com/endfield/sign-in"
@@ -176,11 +177,15 @@ async def click_loop(page: Page, *, report: Report = notify) -> ClaimResult:
 
 
 async def claim_loop(
-    p: Playwright, *, profile: Profile | None = None, report: Report = notify
+    p: Playwright,
+    *,
+    profile: Profile | None = None,
+    report: Report = notify,
+    timeout_ms: int = CLAIM_TIMEOUT_MS,
 ) -> ClaimResult | None:
     """Loop that attempts to claim the reward until successful or already claimed.
 
-    Does have a timeout.
+    `timeout_ms` limits the claim phase after the page loads.
 
     Raises:
         other exceptions may be raised if there are unexpected errors during the claim process.
@@ -191,6 +196,8 @@ async def claim_loop(
     """
     # A login request is recoverable; selector/network failures propagate to the
     # caller. The deadline bounds polling if the site's markup changes.
+    if timeout_ms <= 0:
+        raise ValueError("Claim timeout must be positive.")
     async with launch_context(p, headless=True, profile=profile) as context:
         page = await context.new_page()
         await page.goto(URL)
@@ -206,7 +213,7 @@ async def claim_loop(
         try:
             done, _ = await asyncio.wait(
                 tasks,
-                timeout=CLAIM_TIMEOUT_MS / 1000,
+                timeout=timeout_ms / 1000,
                 return_when=asyncio.FIRST_COMPLETED,
             )
         finally:
@@ -217,7 +224,7 @@ async def claim_loop(
             await asyncio.gather(*tasks, return_exceptions=True)
 
     if not done:
-        logger.warning("Claim attempt timed out after %ds.", CLAIM_TIMEOUT_MS // 1000)
+        logger.warning("Claim attempt timed out after %gs.", timeout_ms / 1000)
         return None
 
     if tasks[0] in done:
@@ -277,13 +284,26 @@ async def notify_schedule(
 
 
 async def manual_login(
-    p: Playwright, *, profile: Profile | None = None, report: Report = notify
+    p: Playwright,
+    *,
+    profile: Profile | None = None,
+    report: Report = notify,
+    timeout_ms: int = LOGIN_TIMEOUT_MS,
 ) -> bool:
     """Handle manual login process.
+
+    `timeout_ms` limits how long the browser can stay open after the page loads.
 
     Returns:
         bool: True if browser was closed manually, False if timeout occurred.
     """
+    if timeout_ms <= 0:
+        raise ValueError("Manual login timeout must be positive.")
+    duration = (
+        f"{timeout_ms // 60_000} minute(s)"
+        if timeout_ms % 60_000 == 0
+        else f"{timeout_ms / 1000:g} second(s)"
+    )
     async with launch_context(p, headless=False, profile=profile) as context:
         page = context.pages[0] if context.pages else await context.new_page()
         await page.goto(URL)
@@ -310,12 +330,12 @@ async def manual_login(
 
         close_task = asyncio.create_task(closed.wait())
         wake_task = asyncio.create_task(
-            notify_schedule(LOGIN_TIMEOUT_MS / 1000, callback=notify_schedule_callback)
+            notify_schedule(timeout_ms / 1000, callback=notify_schedule_callback)
         )
 
         try:
             await report(
-                f"Please log in manually and close the browser. You have {LOGIN_TIMEOUT_MS // (60 * 1000)} minute(s).",
+                f"Please log in manually and close the browser. You have {duration}.",
                 title="Manual Login Required",
                 on_clicked=lambda: asyncio.create_task(focus_page(page)),
             )

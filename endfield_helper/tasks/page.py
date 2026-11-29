@@ -1,12 +1,14 @@
 """Task navigation, editing, and actions with optional automation-specific widgets."""
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from functools import partial
+from typing import ClassVar
 
 from rich.text import Text
 from textual import on, work
 from textual.app import ComposeResult
+from textual.binding import BindingType
 from textual.containers import Container, Horizontal, VerticalScroll
 from textual.events import Resize
 from textual.widget import Widget
@@ -19,6 +21,7 @@ from textual.widgets import (
     TabPane,
 )
 from textual.widgets.option_list import Option
+from textual.worker import Worker, WorkerCancelled
 
 from endfield_helper.app.model import AppModel
 from endfield_helper.automations.model import Automation, ClaimResult
@@ -36,6 +39,10 @@ class TasksPage(TabPane):
     Workers belong to this page. Switching tabs leaves them running; removing
     the page or exiting the app cancels them through Textual's worker manager.
     """
+
+    BINDINGS: ClassVar[list[BindingType]] = [
+        ("escape", "cancel_run", "Cancel run"),
+    ]
 
     DEFAULT_CSS = """
     #workspace { height: 1fr; }
@@ -77,6 +84,7 @@ class TasksPage(TabPane):
         self.schedules = schedules
         self.selected_task_id: str | None = next(iter(model.tasks), None)
         self.busy = False
+        self._action_worker: Worker | None = None
         self._editor_finished = False
         self.status_by_task: dict[str, str] = {}
         self.results_by_task: dict[str, ClaimResult] = {}
@@ -183,6 +191,8 @@ class TasksPage(TabPane):
 
     def set_busy(self, busy: bool) -> None:
         self.busy = busy
+        if not busy:
+            self._action_worker = None
         for selector in ("#run", "#login", "#task-list"):
             self.query_one(selector).disabled = busy or self.selected_task_id is None
         self.query_one("#cancel", Button).disabled = not busy
@@ -193,6 +203,33 @@ class TasksPage(TabPane):
         else:
             tabs.enable_tab("task-edit-pane")
         self.query_one("#automation-controls").disabled = busy
+        self.refresh_bindings()
+
+    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
+        if action == "cancel_run":
+            worker = self._action_worker
+            return self.busy and worker is not None and not worker.is_cancelled
+        return super().check_action(action, parameters)
+
+    async def action_cancel_run(self) -> None:
+        """Cancel once and keep the run blocked until browser cleanup finishes."""
+        worker = self._action_worker
+        if not self.busy or worker is None:
+            return
+        # Quit can arrive during cancellation. Wait for the same cleanup
+        # without injecting a second cancellation into the browser teardown.
+        if not worker.is_cancelled:
+            worker.cancel()
+            self.query_one("#cancel", Button).disabled = True
+            self.refresh_bindings()
+            self.report("Cancelling…")
+        try:
+            await worker.wait()
+        except WorkerCancelled:
+            # A worker cancelled before its body starts cannot run its finally.
+            if self.busy:
+                self.report("Cancelled. You can try again.")
+                self.set_busy(False)
 
     def report(self, message: str) -> None:
         self.query_one("#status", Static).update(message)
@@ -289,46 +326,76 @@ class TasksPage(TabPane):
             await self.mount_selected_editor()
         event.pane.query_one("#task-name").focus()
 
-    @on(Button.Pressed)
-    async def handle_action(self, event: Button.Pressed) -> None:
-        if event.button.id not in {"run", "login", "cancel", "add-task"}:
-            return
+    @on(Button.Pressed, "#add-task")
+    async def open_add_form(self, event: Button.Pressed) -> None:
+        event.stop()
+        if not self.busy:
+            await self.add_task()
+
+    @on(Button.Pressed, "#cancel")
+    async def cancel_run(self, event: Button.Pressed) -> None:
+        event.stop()
+        await self.action_cancel_run()
+
+    @on(Button.Pressed, "#run, #login")
+    def start_run(self, event: Button.Pressed) -> None:
         event.stop()
         task_id = self.selected_task_id
-        if event.button.id == "add-task" and not self.busy:
-            await self.add_task()
-            return
-        if event.button.id == "cancel":
-            self.workers.cancel_group(self, "task-action")
-        elif (
-            event.button.id in ("run", "login")
-            and not self.busy
-            and task_id is not None
-        ):
+        if not self.busy and task_id is not None:
             # Set busy before starting the worker so rapid clicks cannot overlap jobs.
             self.set_busy(True)
-            self.perform_action(task_id, login=event.button.id == "login")
+            self._action_worker = (
+                self.run_login(task_id)
+                if event.button.id == "login"
+                else self.run_claim(task_id)
+            )
+            self.query_one("#cancel", Button).focus()
+            self.refresh_bindings()
 
     @work(group="task-action", exclusive=True)
-    async def perform_action(self, task_id: str, *, login: bool) -> None:
-        """Keep the UI responsive; Textual cancels workers when the app exits."""
+    async def run_claim(self, task_id: str) -> None:
+        await self.run_task_action(self.claim_task(task_id))
+
+    @work(group="task-action", exclusive=True)
+    async def run_login(self, task_id: str) -> None:
+        await self.run_task_action(self.login_task(task_id))
+
+    async def claim_task(self, task_id: str) -> ClaimResult:
+        self.report("Attempting a claim…")
+        result = await self.model.claim(task_id)
+        self.results_by_task[task_id] = result
+        messages = {
+            ClaimResult.SUCCESS: "Reward claimed.",
+            ClaimResult.ALREADY_CLAIMED: "Reward already claimed.",
+            ClaimResult.LOGIN_REQUIRED: "Login required. Choose Log in to continue.",
+        }
+        self.report(messages[result])
+        self.show_task()
+        return result
+
+    async def login_task(self, task_id: str) -> None:
+        task = self.model.tasks[task_id]
+        minutes = self.model.automations[task.automation_id].login_timeout_minutes
+        message = "Sign in and close the browser to finish."
+        if minutes is not None:
+            message = f"Sign in and close the browser within {minutes} minutes."
+        self.report(message)
+        await self.model.login(task_id)
+        self.results_by_task.pop(task_id, None)
+        self.report("Login completed. Choose Run now to claim.")
+        self.show_task()
+
+    async def run_task_action(self, action: Awaitable[ClaimResult | None]) -> None:
+        """Handle progress cleanup consistently for either worker."""
+        focus_login = False
         try:
-            if login:
-                self.report("If a browser opens, sign in and close it to continue.")
-                await self.model.login(task_id)
-                self.report("Login completed. Retrying the claim…")
-            else:
-                self.report("Attempting a claim…")
-            result = await self.model.claim(task_id)
-            self.results_by_task[task_id] = result
-            messages = {
-                ClaimResult.SUCCESS: "Reward claimed.",
-                ClaimResult.ALREADY_CLAIMED: "Reward already claimed.",
-                ClaimResult.LOGIN_REQUIRED: "Login required. Choose Log in to continue.",
-            }
-            self.report(messages[result])
-            self.query_one("#login", Button).variant = (
-                "primary" if result == ClaimResult.LOGIN_REQUIRED else "default"
+            result = await action
+            # Keep focus on the current tab if the user moved away during a run.
+            focus_login = (
+                result is ClaimResult.LOGIN_REQUIRED
+                and self.display
+                and self.screen is self.app.screen
+                and self.app.focused in (None, self.query_one("#cancel", Button))
             )
         except asyncio.CancelledError:
             self.report("Cancelled. You can try again.")
@@ -339,3 +406,5 @@ class TasksPage(TabPane):
             self.report(f"Could not complete the action: {error}")
         finally:
             self.set_busy(False)
+        if focus_login:
+            self.query_one("#login", Button).focus()

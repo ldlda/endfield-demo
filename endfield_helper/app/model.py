@@ -62,7 +62,11 @@ class AppModel:
 
     @contextmanager
     def _using_profile(self, profile_id: str) -> Generator[None]:
-        """Prevent identity edits until every action using it finishes or cancels."""
+        """Track active uses so profile edits wait for the last action to finish.
+
+        The count belongs to this model's event loop. Actions can overlap and
+        other processes have their own counts.
+        """
         self._active_profiles[profile_id] = self._active_profiles.get(profile_id, 0) + 1
         try:
             yield
@@ -108,11 +112,13 @@ class AppModel:
         return self.automations[task.automation_id], self.profiles[task.profile_id]
 
     async def claim(self, task_id: str) -> ClaimResult:
+        """Attempt a claim for the selected task and profile."""
         automation, profile = self._resolve(task_id)
         with self._using_profile(profile.id):
             return await automation.claim(profile)
 
     async def login(self, task_id: str) -> None:
+        """Open interactive login for the selected task and profile."""
         automation, profile = self._resolve(task_id)
         with self._using_profile(profile.id):
             await automation.login(profile)
