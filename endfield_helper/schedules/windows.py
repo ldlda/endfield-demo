@@ -2,7 +2,6 @@
 
 import subprocess
 import sys
-import sysconfig
 from dataclasses import dataclass
 from datetime import date, datetime
 from hashlib import sha256
@@ -10,6 +9,7 @@ from os.path import normcase
 from pathlib import Path
 from typing import Any
 
+from endfield_helper.app.executables import windows_launcher
 from endfield_helper.schedules.model import Schedule
 
 # Values from the Task Scheduler COM enums. Different enums can reuse a value.
@@ -94,11 +94,7 @@ def query_schedule(config_path: Path, schedule: Schedule) -> WindowsTaskStatus:
 
 def build_action(config_path: Path, task_id: str) -> WindowsExecAction:
     """Use the current installation's console-free task entry point."""
-    if sys.platform != "win32":
-        raise ValueError("Windows Task Scheduler actions require Windows.")
-    launcher = Path(sysconfig.get_path("scripts")) / "endfield-helper-gui.exe"
-    if not launcher.is_file():
-        raise ValueError(f"Windows task launcher is missing: {launcher}")
+    launcher = windows_launcher("gui")
 
     config_path = config_path.resolve()
     # Task Scheduler takes the executable and its argument string separately.

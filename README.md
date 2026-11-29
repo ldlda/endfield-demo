@@ -88,6 +88,14 @@ Keep the checkout and virtual environment at a stable location. After moving the
 
 ## Development
 
+### Windows portable build
+
+From the checkout, run `pwsh -File packaging/windows/build.ps1`. The build uses the locked Python dependencies and includes the matching Chromium build. It produces `dist/endfield-helper-windows.zip` and the unpacked `dist/Endfield Helper` folder. Both launchers need the `_internal` directory.
+
+Open `endfield-helper.exe` for the workspace or CLI. Pass `--config path/to/config.toml` to open a saved workspace. Task Scheduler uses `endfield-helper-gui.exe` from the same folder. Keep the bundle at a stable path once you register tasks.
+
+### Code layout
+
 - `config/`: TOML loading and saving.
 - `tasks/`, `profiles/`, and `schedules/`: each feature's saved records, Textual page, and editor where available.
 - `app/`: the shared app model, cross-feature ID lookups, and automation setup.

@@ -4,6 +4,7 @@ import asyncio
 import logging
 import os
 import random
+import sys
 from collections.abc import Awaitable, Callable
 from contextlib import asynccontextmanager
 from inspect import isawaitable
@@ -76,6 +77,9 @@ async def _playwright():
     Shield only startup, then stop the resulting driver before propagating
     cancellation. The actual browser work remains cancellable.
     """
+    if getattr(sys, "frozen", False):
+        # The release ships Chromium alongside Playwright's driver.
+        os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "0")
     manager = async_playwright()
     startup = asyncio.create_task(manager.start())
     try:

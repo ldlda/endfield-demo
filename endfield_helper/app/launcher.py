@@ -4,6 +4,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from endfield_helper.app.executables import windows_launcher
+
 
 def open_in_terminal(config_path: Path | None) -> int:
     """Reuse a terminal if attached, otherwise let Windows host a new console."""
@@ -19,10 +21,9 @@ def open_in_terminal(config_path: Path | None) -> int:
     if sys.platform != "win32":
         raise ValueError("Open endfield-helper from a terminal on this platform.")
 
-    # A gui-script uses pythonw.exe. The console interpreter lets Windows pick
-    # the user's default terminal host without requiring wt.exe or a shell.
-    python = Path(sys.executable).with_name("python.exe")
-    command = [str(python), "-m", "endfield_helper.cli"]
+    # The sibling console launcher lets Windows pick the default terminal
+    # host. A frozen executable cannot act as a python -m interpreter.
+    command = [str(windows_launcher("console"))]
     if config_path is not None:
         command.extend(("--config", str(config_path.resolve())))
     try:
