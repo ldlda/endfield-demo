@@ -15,6 +15,10 @@ class ClaimResult(StrEnum):
     LOGIN_REQUIRED = "login_required"
 
 
+class AutomationCleanupTimeout(TimeoutError):
+    """An automation did not finish shutdown within its cleanup budget."""
+
+
 class Automation(ABC):
     """Interpret profile settings without depending on screens or scheduling."""
 

@@ -2,7 +2,7 @@
 
 from typing import ClassVar
 
-from textual import on
+from textual import on, work
 from textual.app import App, ComposeResult
 from textual.binding import BindingType
 from textual.theme import Theme
@@ -63,6 +63,7 @@ class MyApp(App):
         if configured_theme is not None and configured_theme in self.available_themes:
             self.theme = configured_theme
         self._last_theme = self.theme
+        self._quitting = False
 
     def on_mount(self) -> None:
         self.theme_changed_signal.subscribe(self, self._record_theme, immediate=True)
@@ -108,7 +109,7 @@ class MyApp(App):
 
     async def action_quit(self) -> None:
         """Ask before discarding edits, including in an in-memory workspace."""
-        if isinstance(self.screen, ConfigPrompt):
+        if self._quitting or isinstance(self.screen, ConfigPrompt):
             return
         document = self.document
         dirty = (
@@ -117,7 +118,7 @@ class MyApp(App):
             else self.config.model_dump(mode="json") != self._initial_config
         )
         if not dirty:
-            await self._quit_workspace()
+            self._quit_workspace()
             return
         self.push_screen(
             ConfigPrompt(
@@ -126,14 +127,32 @@ class MyApp(App):
             self._finish_quit,
         )
 
-    async def _finish_quit(self, choice: ConfigChoice | None) -> None:
+    def _finish_quit(self, choice: ConfigChoice | None) -> None:
         if choice == "discard" or (choice == "save" and self._save_config()):
-            await self._quit_workspace()
+            self._quit_workspace()
 
+    @work
     async def _quit_workspace(self) -> None:
-        """Let active browser work unwind before Textual shuts down its workers."""
-        await self.query_one(TasksPage).action_cancel_run()
-        self.exit()
+        """Keep rendering feedback while the active browser action unwinds."""
+        if self._quitting:
+            return
+        self._quitting = True
+        try:
+            tasks = self.query_one(TasksPage)
+            if tasks.busy:
+                self.notify("Closing the active browser action…", title="Quitting")
+                problem = await tasks.action_cancel_run()
+                if problem is not None:
+                    self.notify(
+                        f"{problem} Quit again to close the workspace.",
+                        title="Browser shutdown stalled",
+                        severity="error",
+                        timeout=15,
+                    )
+                    return
+            self.exit()
+        finally:
+            self._quitting = False
 
     def compose(self) -> ComposeResult:
         yield Header(show_clock=True)

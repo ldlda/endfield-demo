@@ -25,7 +25,7 @@ from playwright.async_api import (
 )
 
 from endfield_helper.automations.endfield import LOGIN_TIMEOUT_MINUTES
-from endfield_helper.automations.model import ClaimResult
+from endfield_helper.automations.model import AutomationCleanupTimeout, ClaimResult
 from endfield_helper.profiles.model import Profile
 from endfield_helper.reporting import Reporter
 from endfield_helper.reporting.desktop import DesktopFlyouts
@@ -42,6 +42,8 @@ CHROME_DATA_DIR = (
 
 LOGIN_TIMEOUT_MS = LOGIN_TIMEOUT_MINUTES * 60 * 1000
 CLAIM_TIMEOUT_MS = 90 * 1000
+DRIVER_START_TIMEOUT = 15
+BROWSER_CLEANUP_TIMEOUT = 5
 
 URL = "https://game.skport.com/endfield/sign-in"
 
@@ -61,12 +63,32 @@ async def launch_context(
         kwargs.update(
             channel="chromium", args=[f"--profile-directory={profile.directory}"]
         )
-    async with await p.chromium.launch_persistent_context(
+    context = await p.chromium.launch_persistent_context(
         user_data_dir=data_dir,
         headless=headless,
         **kwargs,
-    ) as context:
+    )
+    try:
         yield context
+    finally:
+        try:
+            async with asyncio.timeout(BROWSER_CLEANUP_TIMEOUT):
+                await context.close()
+        except TimeoutError as error:
+            raise AutomationCleanupTimeout(
+                f"Chromium did not close within {BROWSER_CLEANUP_TIMEOUT} seconds."
+            ) from error
+
+
+async def _stop_playwright(playwright: Playwright) -> None:
+    """Give the driver a bounded window to release the browser process."""
+    try:
+        async with asyncio.timeout(BROWSER_CLEANUP_TIMEOUT):
+            await playwright.stop()
+    except TimeoutError as error:
+        raise AutomationCleanupTimeout(
+            f"Playwright driver did not stop within {BROWSER_CLEANUP_TIMEOUT} seconds."
+        ) from error
 
 
 @asynccontextmanager
@@ -74,25 +96,37 @@ async def _playwright():
     """Finish driver startup before cleaning up a cancellation during startup.
 
     A context manager cannot run its exit hook if its entry was interrupted.
-    Shield only startup, then stop the resulting driver before propagating
-    cancellation. The actual browser work remains cancellable.
+    Wait for startup independently so cancellation can stop the resulting
+    driver before propagating. The actual browser work remains cancellable.
     """
     if getattr(sys, "frozen", False):
         # The release ships Chromium alongside Playwright's driver.
         os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", "0")
     manager = async_playwright()
-    startup = asyncio.create_task(manager.start())
+    startup = asyncio.create_task(
+        asyncio.wait_for(manager.start(), timeout=DRIVER_START_TIMEOUT)
+    )
     try:
-        p = await asyncio.shield(startup)
+        # Waiting on the task set leaves startup alive if the caller cancels.
+        await asyncio.wait({startup})
+        p = startup.result()
     except asyncio.CancelledError:
         (result,) = await asyncio.gather(startup, return_exceptions=True)
+        if isinstance(result, TimeoutError):
+            raise AutomationCleanupTimeout(
+                f"Playwright driver startup did not finish within {DRIVER_START_TIMEOUT} seconds."
+            ) from result
         if not isinstance(result, BaseException):
-            await result.stop()
+            await _stop_playwright(result)
         raise
+    except TimeoutError as error:
+        raise TimeoutError(
+            f"Playwright did not start within {DRIVER_START_TIMEOUT} seconds."
+        ) from error
     try:
         yield p
     finally:
-        await p.stop()
+        await _stop_playwright(p)
 
 
 async def notify(

@@ -24,7 +24,11 @@ from textual.widgets.option_list import Option
 from textual.worker import Worker, WorkerCancelled
 
 from endfield_helper.app.model import AppModel
-from endfield_helper.automations.model import Automation, ClaimResult
+from endfield_helper.automations.model import (
+    Automation,
+    AutomationCleanupTimeout,
+    ClaimResult,
+)
 from endfield_helper.schedules.model import Schedule
 from endfield_helper.tasks.editor import TaskEditor
 from endfield_helper.tasks.model import Task
@@ -211,11 +215,11 @@ class TasksPage(TabPane):
             return self.busy and worker is not None and not worker.is_cancelled
         return super().check_action(action, parameters)
 
-    async def action_cancel_run(self) -> None:
+    async def action_cancel_run(self) -> str | None:
         """Cancel once and keep the run blocked until browser cleanup finishes."""
         worker = self._action_worker
         if not self.busy or worker is None:
-            return
+            return None
         # Quit can arrive during cancellation. Wait for the same cleanup
         # without injecting a second cancellation into the browser teardown.
         if not worker.is_cancelled:
@@ -224,12 +228,14 @@ class TasksPage(TabPane):
             self.refresh_bindings()
             self.report("Cancelling…")
         try:
-            await worker.wait()
+            problem = await worker.wait()
         except WorkerCancelled:
             # A worker cancelled before its body starts cannot run its finally.
             if self.busy:
                 self.report("Cancelled. You can try again.")
                 self.set_busy(False)
+            return None
+        return problem if isinstance(problem, str) else None
 
     def report(self, message: str) -> None:
         self.query_one("#status", Static).update(message)
@@ -353,12 +359,12 @@ class TasksPage(TabPane):
             self.refresh_bindings()
 
     @work(group="task-action", exclusive=True)
-    async def run_claim(self, task_id: str) -> None:
-        await self.run_task_action(self.claim_task(task_id))
+    async def run_claim(self, task_id: str) -> str | None:
+        return await self.run_task_action(self.claim_task(task_id))
 
     @work(group="task-action", exclusive=True)
-    async def run_login(self, task_id: str) -> None:
-        await self.run_task_action(self.login_task(task_id))
+    async def run_login(self, task_id: str) -> str | None:
+        return await self.run_task_action(self.login_task(task_id))
 
     async def claim_task(self, task_id: str) -> ClaimResult:
         self.report("Attempting a claim…")
@@ -385,7 +391,9 @@ class TasksPage(TabPane):
         self.report("Login completed. Choose Run now to claim.")
         self.show_task()
 
-    async def run_task_action(self, action: Awaitable[ClaimResult | None]) -> None:
+    async def run_task_action(
+        self, action: Awaitable[ClaimResult | None]
+    ) -> str | None:
         """Handle progress cleanup consistently for either worker."""
         focus_login = False
         try:
@@ -400,6 +408,9 @@ class TasksPage(TabPane):
         except asyncio.CancelledError:
             self.report("Cancelled. You can try again.")
             raise
+        except AutomationCleanupTimeout as error:
+            self.report(str(error))
+            return str(error)
         except Exception as error:  # noqa: BLE001
             # This UI boundary must show action failures without killing the app.
             self.log.error(error)
@@ -408,3 +419,4 @@ class TasksPage(TabPane):
             self.set_busy(False)
         if focus_login:
             self.query_one("#login", Button).focus()
+        return None
