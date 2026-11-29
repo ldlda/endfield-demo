@@ -8,6 +8,9 @@ from tomlkit.exceptions import TOMLKitError
 
 from endfield_helper.config import Config
 from endfield_helper.config.document import ConfigDocument
+from endfield_helper.schedules.cli import (
+    register_commands as register_schedule_commands,
+)
 from endfield_helper.tasks.cli import register_commands as register_task_commands
 
 
@@ -28,7 +31,9 @@ def main(
             parser.error(f"Could not open workspace: {error}")
 
     parser.set_defaults(handler=dispatch_workspace)
-    register_task_commands(parser.add_subparsers())
+    commands = parser.add_subparsers()
+    register_task_commands(commands)
+    register_schedule_commands(commands)
     args = parser.parse_args()
     return args.handler(args, parser)
 
