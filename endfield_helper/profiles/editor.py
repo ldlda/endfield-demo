@@ -2,6 +2,7 @@
 
 from collections.abc import Callable
 from pathlib import Path
+from stat import S_ISDIR
 from typing import ClassVar, Final
 from uuid import uuid4
 
@@ -92,8 +93,32 @@ class ProfileEditor(VerticalScroll):
         self.query_one("#profile-directory", Input).value = (
             profile.directory if profile else "Default"
         )
-        self.query_one("#profile-storage-note").display = profile is not None
+        self.show_storage_note(str(profile.data_dir) if profile else "")
         self.query_one("#profile-form-error", Static).update("")
+
+    @on(Input.Changed, "#profile-data-dir")
+    def data_directory_changed(self, event: Input.Changed) -> None:
+        self.show_storage_note(event.value)
+
+    def show_storage_note(self, value: str) -> None:
+        """Explain a new directory without creating it during profile editing."""
+        note = self.query_one("#profile-storage-note", Static)
+        path = value.strip()
+        message = ""
+        if path:
+            try:
+                is_directory = S_ISDIR(Path(path).stat().st_mode)
+            except FileNotFoundError:
+                message = "This directory doesn’t exist yet. Log in will create it."
+            except OSError, ValueError:
+                message = "This path can’t be opened as a browser data directory."
+            else:
+                if not is_directory:
+                    message = "This path is a file. Choose a directory."
+                elif self.editing_profile is not None:
+                    message = "Changing the browser path selects different login data."
+        note.update(message)
+        note.display = bool(message)
 
     def action_cancel(self) -> None:
         self.on_finish(None, self.editing_profile)
