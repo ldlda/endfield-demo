@@ -7,7 +7,7 @@ from functools import partial
 from rich.text import Text
 from textual import on, work
 from textual.app import ComposeResult
-from textual.containers import Container, VerticalScroll
+from textual.containers import Container, Horizontal, VerticalScroll
 from textual.events import Resize
 from textual.widget import Widget
 from textual.widgets import (
@@ -38,7 +38,8 @@ class TasksPage(TabPane):
 
     DEFAULT_CSS = """
     #workspace { height: 1fr; }
-    #task-list { width: 34; max-width: 40%; height: 1fr; margin-right: 2; }
+    #task-sidebar { width: 34; height: 1fr; margin-right: 2; }
+    #task-list { width: 100%; height: 1fr; }
     #details { width: 1fr; height: 1fr; }
     #task-title { text-style: bold; margin-bottom: 1; }
     #profile-detail { color: $text-muted; margin-bottom: 1; }
@@ -55,9 +56,10 @@ class TasksPage(TabPane):
     TasksPage.compact #details { height: auto; overflow-y: hidden; }
     TasksPage.compact #activity { height: 8; }
     TasksPage.compact #task-title, TasksPage.compact #actions { margin-bottom: 0; }
-    TasksPage.compact #task-list {
-        width: 100%; max-width: 100%; height: 3; margin: 0 0 1 0;
+    TasksPage.compact #task-sidebar {
+        width: 100%; height: auto; margin: 0 0 1 0;
     }
+    TasksPage.compact #task-list { height: 5; }
     """
 
     def __init__(
@@ -76,14 +78,15 @@ class TasksPage(TabPane):
             "Use Ctrl+S to write changes to an open config file.",
             classes="notice",
         )
-        with ActionRow(id="task-toolbar"):
-            yield Button("Add task", variant="primary", id="add-task")
-            yield Button("Edit task", id="edit-task")
-        with ActionRow(id="workspace"):
-            yield OptionList(
-                *(Option(Text(t.name), id=t.id) for t in self.model.tasks.values()),
-                id="task-list",
-            )
+        with Horizontal(id="workspace"):
+            with VerticalScroll(id="task-sidebar", can_focus=False):
+                with ActionRow(id="task-toolbar"):
+                    yield Button("Add task", variant="primary", id="add-task")
+                    yield Button("Edit task", id="edit-task")
+                yield OptionList(
+                    *(Option(Text(t.name), id=t.id) for t in self.model.tasks.values()),
+                    id="task-list",
+                )
             with VerticalScroll(id="details", can_focus=False):
                 yield Static(id="task-title", markup=False)
                 with ActionRow(id="actions"):

@@ -1,6 +1,7 @@
 """Task creation and editing without depending on a particular automation."""
 
-from typing import ClassVar
+from collections.abc import Collection
+from typing import ClassVar, Final
 from uuid import uuid4
 
 from textual import on
@@ -14,8 +15,13 @@ from endfield_helper.app.model import AppModel
 from endfield_helper.tasks.model import Task
 
 
+def only[T](items: Collection[T]) -> T | None:
+    """Return the sole item if there is exactly one."""
+    return next(iter(items)) if len(items) == 1 else None
+
+
 class TaskEditor(ModalScreen[Task | None]):
-    """Collect explicit choices, save through the model, and return the task."""
+    """Collect task settings, save through the model, and return the task."""
 
     BINDINGS: ClassVar[list[BindingType]] = [("escape", "cancel", "Cancel")]
     DEFAULT_CSS = """
@@ -39,9 +45,11 @@ class TaskEditor(ModalScreen[Task | None]):
         profile_id: str | None = None,
     ) -> None:
         super().__init__()
-        self.model = model
-        self.editing_task = task
-        self.initial_profile_id = task.profile_id if task else profile_id
+        self.model: Final[AppModel] = model
+        self.editing_task: Final[Task | None] = task
+        # The existing task or the Profiles tab can supply an explicit choice.
+        initial_profile_id = task.profile_id if task is not None else profile_id
+        self.initial_profile_id: Final[str | None] = initial_profile_id
 
     def compose(self) -> ComposeResult:
         task = self.editing_task
@@ -50,21 +58,29 @@ class TaskEditor(ModalScreen[Task | None]):
             yield Label("Name")
             yield Input(value=task.name if task else "", id="task-name")
             yield Label("Automation")
+            automation_selected = (
+                task.automation_id
+                if task
+                else only(self.model.automations) or Select.NULL
+            )
             yield Select(
                 [(key, key) for key in self.model.automations],
-                value=task.automation_id if task else Select.NULL,
+                value=automation_selected,
                 prompt="Choose an automation",
                 id="task-automation",
             )
             yield Label("Profile")
+            profile_selected = (
+                self.initial_profile_id
+                if self.initial_profile_id is not None
+                else only(self.model.profiles) or Select.NULL
+            )
             yield Select(
                 [
                     (profile.name, profile.id)
                     for profile in self.model.profiles.values()
                 ],
-                value=self.initial_profile_id
-                if self.initial_profile_id is not None
-                else Select.NULL,
+                value=profile_selected,
                 prompt="Choose a profile",
                 id="task-profile",
             )
@@ -98,23 +114,29 @@ class TaskEditor(ModalScreen[Task | None]):
     @on(Button.Pressed, "#save-task")
     def save(self, event: Button.Pressed) -> None:
         event.stop()
+
         name = self.query_one("#task-name", Input).value.strip()
         automation_id = self.query_one("#task-automation", Select).value
         profile_id = self.query_one("#task-profile", Select).value
         error = self.query_one("#form-error", Static)
+
         if not name:
             error.update("Enter a task name.")
             self.query_one("#task-name", Input).focus()
             return
+
         if not isinstance(automation_id, str) or not isinstance(profile_id, str):
             error.update("Choose both an automation and a profile.")
             return
+
+        task_id = self.editing_task.id if self.editing_task else f"task-{uuid4().hex}"
         task = Task(
-            id=self.editing_task.id if self.editing_task else f"task-{uuid4().hex}",
+            id=task_id,
             name=name,
             automation_id=automation_id,
             profile_id=profile_id,
         )
+
         try:
             if self.editing_task is None:
                 self.model.create_task(task)
