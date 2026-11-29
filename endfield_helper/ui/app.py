@@ -34,7 +34,7 @@ class MyApp(App):
         ("q", "quit", "Quit"),
         ("ctrl+s", "save_config", "Save"),
     ]
-    CSS = "TabPane { padding: 1 2; }"
+    CSS = "#workspace-tabs > ContentSwitcher > TabPane { padding: 1 2; }"
 
     def __init__(
         self,
@@ -120,8 +120,12 @@ class MyApp(App):
         yield Header(show_clock=True)
         yield Footer()
         config_path = self.document.path if self.document is not None else None
-        with TabbedContent(initial="tasks_tab"):
-            yield TasksPage(self.model, controls_factory=mock_controls_for)
+        with TabbedContent(initial="tasks_tab", id="workspace-tabs"):
+            yield TasksPage(
+                self.model,
+                controls_factory=mock_controls_for,
+                schedules=self.config.schedules,
+            )
             yield ProfilesPage(self.model)
             yield InfoPage(self.config, config_path=config_path)
             yield SettingsPage()

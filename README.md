@@ -21,7 +21,7 @@ You can also launch it with `uv run python -m endfield_helper.ui.app`.
 
 - A **Profile** describes a saved identity: its label, browser user-data directory, and Chrome subprofile directory.
 - A **Task** references one profile and one automation implementation, such as `endfield`.
-- A **Schedule** references one or more tasks through `task_ids`. A task can belong to several schedules or run manually. Older schedules with a single `task_id` still load.
+- A **Schedule** can reference any number of tasks through `task_ids`. Edit the relationship from either Tasks or Schedule. Older schedules with a single `task_id` still load.
 
 Profiles contain the browser settings Endfield needs today. The automation interprets those settings; the UI never chooses a different identity implicitly.
 
@@ -45,7 +45,7 @@ On Windows, launch `endfield-helper-gui.exe` to open the workspace in the defaul
 
 The workspace shows automation reports in its **Logs** tab and in-app flyouts. Add `--notify` after `run` to enable ordinary desktop notifications for a CLI or background run. Windows controls when to show their banners.
 
-The time and retry values in the example are examples, not selected defaults. A schedule requires an explicit daily local time and catch-up choice. Catch-up means one run when available after missing one or more scheduled runs. Omit the retry section to wait for the next scheduled run after failure; otherwise, count is the number of additional attempts, with a positive whole-second delay between them.
+Choose a daily local time for each schedule. The editor’s “Run task as soon as possible after a scheduled start is missed” checkbox sets `catch_up` and starts unchecked for new schedules. Omit the retry section to wait for the next scheduled run after failure. If you enable retries, count is the number of additional attempts, with a positive whole-second delay between them.
 
 Save schedule edits with Ctrl+S. On Windows, `schedule preview` shows one launch action per selected task. Registration, updates, and status currently support single-task schedules. Register a saved single-task schedule explicitly:
 

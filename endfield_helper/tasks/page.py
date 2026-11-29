@@ -22,6 +22,7 @@ from textual.widgets.option_list import Option
 
 from endfield_helper.app.model import AppModel
 from endfield_helper.automations.model import Automation, ClaimResult
+from endfield_helper.schedules.model import Schedule
 from endfield_helper.tasks.editor import TaskEditor
 from endfield_helper.tasks.model import Task
 from endfield_helper.ui.components.action_row import ActionRow
@@ -64,11 +65,16 @@ class TasksPage(TabPane):
     """
 
     def __init__(
-        self, model: AppModel, controls_factory: ControlsFactory | None = None
+        self,
+        model: AppModel,
+        controls_factory: ControlsFactory | None = None,
+        *,
+        schedules: list[Schedule] | None = None,
     ):
         super().__init__("Tasks", id="tasks_tab")
         self.model = model
         self.controls_factory = controls_factory
+        self.schedules = schedules
         self.selected_task_id: str | None = next(iter(model.tasks), None)
         self.busy = False
         self._editor_finished = False
@@ -241,6 +247,7 @@ class TasksPage(TabPane):
                     self.model,
                     task,
                     profile_id=profile_id,
+                    schedules=self.schedules,
                     on_finish=self.finish_editor,
                 )
             )

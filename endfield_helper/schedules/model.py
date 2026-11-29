@@ -33,7 +33,7 @@ class Retry(BaseModel):
 
 
 class Schedule(BaseModel):
-    """Desired timing and execution policy shared by one or more tasks.
+    """Desired timing and execution policy shared by selected tasks.
 
     Catch-up means one run when available after missing one or more scheduled
     runs. Omitting retry means waiting for the next scheduled run after failure.
@@ -44,7 +44,7 @@ class Schedule(BaseModel):
 
     id: str = Field(min_length=1)
     name: str = Field(min_length=1)
-    task_ids: list[Annotated[str, Field(min_length=1)]] = Field(min_length=1)
+    task_ids: list[Annotated[str, Field(min_length=1)]] = Field(default_factory=list)
     timing: DailyAt
     catch_up: bool = Field(strict=True)
     retry: Retry | None = None
