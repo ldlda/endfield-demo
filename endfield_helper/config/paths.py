@@ -6,23 +6,19 @@ from pathlib import Path
 from shutil import copyfile
 from tempfile import NamedTemporaryFile
 
+from endfield_helper.app.paths import user_base_directory, windows_app_directory
 from endfield_helper.config import EXAMPLE_CONFIG
 
 
 def default_config_path() -> Path:
     """Use the user's platform config directory, independent of the launch folder."""
     if sys.platform == "win32":
-        base = Path(os.environ.get("LOCALAPPDATA", ""))
-        fallback = Path.home() / "AppData" / "Local"
-    elif sys.platform == "darwin":
+        return windows_app_directory() / "config.toml"
+    if sys.platform == "darwin":
         base = Path.home() / "Library" / "Application Support"
-        fallback = base
     else:
-        base = Path(os.environ.get("XDG_CONFIG_HOME", ""))
-        fallback = Path.home() / ".config"
-    return (
-        (base if base.is_absolute() else fallback) / "endfield-helper" / "config.toml"
-    )
+        base = user_base_directory("XDG_CONFIG_HOME", ".config")
+    return base / "endfield-helper" / "config.toml"
 
 
 def initialize_default_config(path: Path) -> None:
