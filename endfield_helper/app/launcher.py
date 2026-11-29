@@ -24,7 +24,9 @@ def open_in_terminal(config_path: Path | None) -> int:
     # The sibling console launcher lets Windows pick the default terminal
     # host. A frozen executable cannot act as a python -m interpreter.
     command = [str(windows_launcher("console"))]
-    if config_path is not None:
+    if config_path is None:
+        command.append("--in-memory")
+    else:
         command.extend(("--config", str(config_path.resolve())))
     try:
         subprocess.Popen(command, creationflags=subprocess.CREATE_NEW_CONSOLE)

@@ -25,7 +25,9 @@ You can also launch it with `uv run python -m endfield_helper.ui.app`.
 
 Profiles contain the browser settings Endfield needs today. The automation interprets those settings; the UI never chooses a different identity implicitly.
 
-Launch with `uv run endfield-helper --config path/to/config.toml` to load your profiles, tasks, and schedules. Relative profile data directories in TOML resolve against the file’s parent. Press `Ctrl+S` in the workspace to write task and profile edits back to that file. Launch without `--config` to open the in-memory sample workspace.
+Launch with `uv run endfield-helper` to open your per-user workspace. The first launch creates a starter TOML file under `%LOCALAPPDATA%\endfield-helper` on Windows, `~/Library/Application Support/endfield-helper` on macOS, or `$XDG_CONFIG_HOME/endfield-helper` on Linux (`~/.config/endfield-helper` by default). Info shows the active file.
+
+Use `--config path/to/config.toml` to open another workspace, or `--in-memory` for a scratch session. Relative profile data directories in TOML resolve against the file’s parent. Press `Ctrl+S` to write edits back to that file. CLI commands use the same per-user config when you omit `--config`.
 
 Try the checked-in [example config](config.example.toml) directly, or copy it to customize your own.
 
