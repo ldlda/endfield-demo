@@ -1,6 +1,6 @@
 # Copy to config.toml and customize the profile and schedule.
 # Browser data paths are relative to this file.
-# Schedules are displayed in the TUI and do not register OS tasks yet.
+# Use the schedule register command to create a Windows task explicitly.
 
 [[profiles]]
 id = "main"
