@@ -1,7 +1,6 @@
 """Select, inspect, and edit saved schedules."""
 
 import asyncio
-import sys
 from pathlib import Path
 from typing import Final
 
@@ -12,12 +11,14 @@ from textual.containers import Horizontal, VerticalScroll
 from textual.events import Resize
 from textual.widgets import Button, Input, OptionList, Static, TabbedContent, TabPane
 from textual.widgets.option_list import Option
+from tomlkit.exceptions import TOMLKitError
 
 from endfield_helper.config import Config
+from endfield_helper.schedules.backend import scheduler_backend
 from endfield_helper.schedules.duration import format_delay
 from endfield_helper.schedules.editor import ScheduleEditor
 from endfield_helper.schedules.model import Schedule
-from endfield_helper.schedules.windows import query_schedule
+from endfield_helper.schedules.register_prompt import RegisterPrompt
 
 
 class SchedulePage(TabPane):
@@ -33,9 +34,12 @@ class SchedulePage(TabPane):
     #schedule-overview { height: 1fr; }
     #schedule-title { text-style: bold; margin-bottom: 1; }
     #schedule-summary { margin-bottom: 1; }
-    #windows-status { height: auto; color: $text-muted; margin-top: 1; }
+    #scheduler-actions { height: auto; }
+    #scheduler-actions Button { margin-right: 1; }
+    #scheduler-status { height: auto; color: $text-muted; margin-top: 1; }
     SchedulePage.compact #schedule-workspace { layout: vertical; overflow-y: auto; }
     SchedulePage.compact #schedule-list { height: 5; }
+    SchedulePage.compact #scheduler-actions { layout: vertical; }
     SchedulePage.compact #schedule-sidebar {
         width: 100%; height: auto; margin: 0 0 1 0;
     }
@@ -49,10 +53,12 @@ class SchedulePage(TabPane):
         super().__init__("Schedule", id="schedule_tab")
         self.config: Final = config
         self.config_path: Final = config_path
+        self.scheduler: Final = scheduler_backend()
         self.selected_schedule_id = config.schedules[0].id if config.schedules else None
         self._editor_finished = True
-        self._windows_status: dict[str, str] = {}
+        self._scheduler_status: dict[str, str] = {}
         self._checking: set[str] = set()
+        self._registering: set[str] = set()
 
     def compose(self) -> ComposeResult:
         with Horizontal(id="schedule-workspace"):
@@ -66,8 +72,15 @@ class SchedulePage(TabPane):
                 ):
                     yield Static("", id="schedule-title", markup=False)
                     yield Static("", id="schedule-summary", markup=False)
-                    yield Button("Check Windows status", id="check-schedule")
-                    yield Static("", id="windows-status", markup=False)
+                    with Horizontal(id="scheduler-actions"):
+                        backend_name = self.scheduler.name if self.scheduler else ""
+                        yield Button(
+                            f"Register with {backend_name}…", id="register-schedule"
+                        )
+                        yield Button(
+                            f"Check {backend_name} status", id="check-schedule"
+                        )
+                    yield Static("", id="scheduler-status", markup=False)
                 yield TabPane("Edit", id="schedule-edit-pane")
 
     def on_mount(self) -> None:
@@ -111,6 +124,13 @@ class SchedulePage(TabPane):
         schedule = self.selected_schedule()
         tabs = self.query_one("#schedule-details", TabbedContent)
         button = self.query_one("#check-schedule", Button)
+        register = self.query_one("#register-schedule", Button)
+        register.display = (
+            self.scheduler is not None
+            and self.config_path is not None
+            and schedule is not None
+            and bool(schedule.task_ids)
+        )
         if schedule is None:
             title = "No schedules yet"
             summary = "Choose Add schedule to set a daily time."
@@ -140,18 +160,87 @@ class SchedulePage(TabPane):
                 f"Tasks: {names}\n"
                 f"Run after a missed scheduled start: {catch_up}\n{retry_summary}"
             )
-            message = self._windows_status.get(schedule.id, "")
+            message = self._scheduler_status.get(schedule.id, "")
             tabs.enable_tab("schedule-edit-pane")
             button.display = (
-                sys.platform == "win32"
+                self.scheduler is not None
                 and self.config_path is not None
                 and len(schedule.task_ids) == 1
             )
-            button.disabled = schedule.id in self._checking
+            busy = schedule.id in self._checking or schedule.id in self._registering
+            button.disabled = register.disabled = busy
         self.query_one("#schedule-title", Static).update(title)
         self.query_one("#schedule-summary", Static).update(summary)
-        self.query_one("#windows-status", Static).update(
-            message if button.display else ""
+        self.query_one("#scheduler-status", Static).update(
+            message if button.display or register.display else ""
+        )
+
+    @on(Button.Pressed, "#register-schedule")
+    def request_registration(self, event: Button.Pressed) -> None:
+        event.stop()
+        schedule = self.selected_schedule()
+        if (
+            self.scheduler is None
+            or schedule is None
+            or not schedule.task_ids
+            or schedule.id in self._registering
+        ):
+            return
+        names = {task.id: task.name for task in self.config.tasks}
+        self.app.push_screen(
+            RegisterPrompt(
+                schedule.name,
+                [(task_id, names[task_id]) for task_id in schedule.task_ids],
+                self.scheduler.name,
+                lambda chosen: self.submit_saved(schedule, chosen, validate_only=True),
+            ),
+            lambda chosen: (
+                self.submit_registration(schedule, chosen) if chosen else None
+            ),
+        )
+
+    @work
+    async def submit_registration(self, schedule: Schedule, chosen: list[str]) -> None:
+        path = self.config_path
+        if path is None or self.scheduler is None or schedule.id in self._registering:
+            return
+        self._registering.add(schedule.id)
+        self._scheduler_status[schedule.id] = f"Registering with {self.scheduler.name}…"
+        self.show_schedule()
+        try:
+            message = await self.submit_saved(schedule, chosen)
+        finally:
+            self._registering.discard(schedule.id)
+        self._scheduler_status[schedule.id] = message
+        self.show_schedule()
+
+    async def submit_saved(
+        self, schedule: Schedule, chosen: list[str], *, validate_only: bool = False
+    ) -> str:
+        """Submit the same saved definition for validation or registration."""
+        path, scheduler = self.config_path, self.scheduler
+        if path is None or scheduler is None:
+            return "A saved schedule and a supported scheduler are required."
+        try:
+            saved = await asyncio.to_thread(Config.load, path)
+            saved_schedule = next(
+                (item for item in saved.schedules if item.id == schedule.id), None
+            )
+            if saved_schedule != schedule:
+                raise ValueError("Save the schedule with Ctrl+S before continuing.")
+            results = await asyncio.to_thread(
+                scheduler.register_schedule,
+                path,
+                saved_schedule,
+                chosen,
+                validate_only=validate_only,
+            )
+        except (OSError, ValueError, TOMLKitError) as error:
+            return str(error)
+        validation_message = f"Validated by {scheduler.name}" if validate_only else None
+        return "\n".join(
+            f"{result.task_id}: {result.error or validation_message or f'Registered at {result.path}'}"
+            for result in results
         )
 
     @on(OptionList.OptionHighlighted, "#schedule-list")
@@ -234,7 +323,7 @@ class SchedulePage(TabPane):
             else:
                 self.config.schedules.append(updated)
             self.selected_schedule_id = updated.id
-            self._windows_status.pop(updated.id, None)
+            self._scheduler_status.pop(updated.id, None)
         # Focus the sidebar before switching so the old form cannot reopen Edit.
         self.remove_class("editing")
         self.query_one("#add-schedule", Button).focus()
@@ -244,23 +333,25 @@ class SchedulePage(TabPane):
         self.refresh_schedules()
 
     @on(Button.Pressed, "#check-schedule")
-    def request_windows_status(self, event: Button.Pressed) -> None:
+    def request_scheduler_status(self, event: Button.Pressed) -> None:
         event.stop()
         schedule = self.selected_schedule()
         if schedule is not None and schedule.id not in self._checking:
-            self.check_windows(schedule)
+            self.check_status(schedule)
 
     @work
-    async def check_windows(self, schedule: Schedule) -> None:
+    async def check_status(self, schedule: Schedule) -> None:
         """Keep a lookup result attached to the schedule that requested it."""
-        if self.config_path is None:
+        if self.config_path is None or self.scheduler is None:
             return
         self._checking.add(schedule.id)
-        self._windows_status[schedule.id] = "Checking Windows Task Scheduler…"
+        self._scheduler_status[schedule.id] = f"Checking {self.scheduler.name} status…"
         self.show_schedule()
         try:
-            task = await asyncio.to_thread(query_schedule, self.config_path, schedule)
-            message = f"Windows: {task.state}"
+            task = await asyncio.to_thread(
+                self.scheduler.query_schedule, self.config_path, schedule
+            )
+            message = f"{self.scheduler.name}: {task.state}"
             if task.next_run is not None:
                 message += f" · Next run: {task.next_run:%Y-%m-%d %H:%M:%S}"
             if task.last_run is not None:
@@ -270,5 +361,5 @@ class SchedulePage(TabPane):
         finally:
             self._checking.discard(schedule.id)
         if any(item is schedule for item in self.config.schedules):
-            self._windows_status[schedule.id] = message
+            self._scheduler_status[schedule.id] = message
         self.show_schedule()

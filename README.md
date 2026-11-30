@@ -51,15 +51,16 @@ Choose a theme in **Settings → UI** or from Textual’s command palette. Ctrl+
 
 Choose a daily local time for each schedule. The editor’s “Run task as soon as possible after a scheduled start is missed” checkbox sets `catch_up` and starts unchecked for new schedules. Omit the retry section to wait for the next scheduled run after failure. If you enable retries, count is the number of additional attempts, with a positive whole-second delay between them.
 
-Save schedule edits with Ctrl+S. On Windows, `schedule preview` shows one launch action per selected task. Registration, updates, and status currently support single-task schedules. Register a saved single-task schedule explicitly:
+Save schedule edits with Ctrl+S. On Windows, choose **Register with Windows…** in **Schedule → Overview**, then select the linked tasks. **Validate** asks Windows Task Scheduler to check their definitions without creating entries. **Register** creates one entry per selected task. From the CLI, `schedule preview` shows the launch actions and `schedule register` submits them.
 
 ```powershell
 uv run endfield-helper --config config.toml schedule register evening
+uv run endfield-helper --config config.toml schedule register evening endfield-main
 ```
 
-Add `--validate-only` to check the definition with Windows before registering. Registration creates a daily task for the signed-in user. It requires a new task name, so repeat registration of the same schedule from the same config returns an error. Existing flat schedule records must move `kind` and `at` under `timing` and explicitly choose `catch_up`.
+Omit the task IDs to register all linked tasks. Add `--validate-only` to check the definitions with Windows before registering. Each entry runs for the signed-in user. If an entry already exists, registration reports it and continues with the other selected tasks. Existing flat schedule records must move `kind` and `at` under `timing` and explicitly choose `catch_up`.
 
-After saving edits to a registered schedule, run `uv run endfield-helper --config config.toml schedule update evening` to apply them to Windows. The update uses the same config path and schedule ID, preserves whether the task is enabled, and replaces the other Windows task settings with the generated definition.
+After saving edits, run `uv run endfield-helper --config config.toml schedule update evening` to apply them to Windows. The update preserves whether the entry is enabled and replaces the other Windows task settings with the generated definition. For a schedule with multiple linked tasks, add the task ID after the schedule ID in both `update` and `status`.
 
 Run `uv run endfield-helper --config config.toml schedule status evening` to read the state and run history summary from Windows. Add `--xml` to see the effective actions, triggers, and settings stored in Task Scheduler.
 
