@@ -1,123 +1,101 @@
 # Endfield Helper
 
-A browser sign-in helper for Arknights: Endfield, with a Textual setup workspace in progress.
+Claim Arknights: Endfield sign-in rewards from a terminal workspace, the command line, or Windows Task Scheduler. Each task uses a saved browser profile, so you can keep accounts signed in separately.
 
-## Run the workspace
+![Tasks tab showing the starter Endfield task with Run now and Log in actions](docs/images/tasks.svg)
 
-```powershell
-uv sync
+## Get started
+
+**Portable Windows build.** Download `endfield-helper-windows.zip` from Releases, extract the whole folder, and open `endfield-helper.exe`. Chromium is included. Keep the folder in a stable location if you plan to register scheduled tasks.
+
+**From source.** From the checkout, run:
+
+```sh
+uv sync --locked
+uv run endfield-helper install-browser
 uv run endfield-helper
 ```
 
-The workspace starts with a real Endfield task. Install Chromium with `uv run playwright install chromium` before running it. Use Log in to open the selected profile. After signing in and closing the browser, choose Run now to claim. Choose the `mock` automation when adding or editing a task to try the interface without opening a browser. The Profiles tab supports adding and editing saved browser identities: name, browser data directory, and Chrome profile directory. Its forms only change settings; they do not create or move browser files. Renaming preserves profile IDs and existing task links. Changing browser paths selects different login data, and profiles cannot be edited while an action is using them.
+1. In **Tasks**, select **Endfield — Main account** and choose **Log in**.
+2. Sign in when Chromium opens, then close the browser window. The workspace keeps the session in that task’s browser profile.
+3. Choose **Run now** to claim. Open **Logs** to see what happened.
 
-Add/edit task forms let you choose a name, automation, and saved profile. Add task preselects an automation or profile when only one is available. Starting from the Profiles tab preselects that specific profile. Profile and task edits keep IDs stable. Press Ctrl+S to save them to an open TOML file before closing the app.
+Press **Ctrl+S** to save workspace edits and **q** to quit.
 
-Select a task in the sidebar to see its actions and optional automation controls. Mock tasks display a scenario dropdown and simulate Run now and Log in. Real Endfield tasks use the selected browser profile.
+### Install as a uv tool
 
-You can also launch it with `uv run python -m endfield_helper.ui.app`.
-
-## Configuration model
-
-- A **Profile** describes a saved identity: its label, browser user-data directory, and Chrome subprofile directory.
-- A **Task** references one profile and one automation implementation, such as `endfield`.
-- A **Schedule** can reference any number of tasks through `task_ids`. Edit the relationship from either Tasks or Schedule. Older schedules with a single `task_id` still load.
-
-Profiles contain the browser settings Endfield needs today. The automation interprets those settings; the UI never chooses a different identity implicitly.
-
-Launch with `uv run endfield-helper` to open your per-user workspace. The first launch creates a starter TOML file under `%LOCALAPPDATA%\endfield-helper` on Windows, `~/Library/Application Support/endfield-helper` on macOS, or `$XDG_CONFIG_HOME/endfield-helper` on Linux (`~/.config/endfield-helper` by default). Info shows the active file.
-
-Use `--config path/to/config.toml` to open another workspace, or `--in-memory` for a scratch session. Relative profile data directories in TOML resolve against the file’s parent. Press `Ctrl+S` to write edits back to that file. CLI commands use the same per-user config when you omit `--config`.
-
-The first launch copies the checked-in [example config](endfield_helper/config/config.example.toml), including its sample schedule. You can copy it elsewhere to customize another workspace. Use `schedule register` to register it with Windows.
-
-```powershell
-uv run endfield-helper --config path/to/config.toml
-```
-
-To run one configured task without opening the TUI, use its ID from TOML:
+From the checkout, install the commands into an isolated environment managed by uv:
 
 ```sh
-uv run endfield-helper --config path/to/config.toml run endfield-main
+uv tool install .
+endfield-helper install-browser
+endfield-helper
 ```
 
-The command runs the claim using the task's configured profile. It exits with 0 for success or an already claimed reward, 1 for a failed claim or required login, 2 for invalid arguments or configuration, and 130 when interrupted. Use the TUI's **Log in** action to authenticate the profile.
+If uv says its tool directory is missing from PATH, run `uv tool update-shell` and open a new terminal. Use `endfield-helper` directly for the CLI examples below.
 
-On Windows, launch `endfield-helper-gui.exe` to open the workspace in the default terminal host. For a background task, use `endfield-helper-gui.exe --config path/to/config.toml run endfield-main`. The `run` command does not open a terminal and writes to `%LOCALAPPDATA%/endfield-helper/logs/tasks.log` when no stderr is available.
+## Schedule a daily claim on Windows
 
-The workspace shows automation reports in its **Logs** tab and in-app flyouts. Add `--notify` after `run` to enable ordinary desktop notifications for a CLI or background run. Windows controls when to show their banners.
+1. In **Schedule**, select **Evening sign-in** or add a schedule. Set the local time, linked tasks, and any retry or missed-start settings.
+2. Apply the edit and press **Ctrl+S** to save.
+3. In **Schedule → Overview**, choose **Register with Windows…** and select the tasks. **Validate** asks Windows to check their definitions without creating entries. **Register** creates one entry per selected task.
 
-Choose a theme in **Settings → UI** or from Textual’s command palette. Ctrl+S saves the theme in the open TOML file under `[ui]`.
+![Schedule tab showing linked tasks, retry settings, and the Windows Register and Update buttons](docs/images/schedule.svg)
 
-Choose a daily local time for each schedule. The editor’s “Run task as soon as possible after a scheduled start is missed” checkbox sets `catch_up` and starts unchecked for new schedules. Omit the retry section to wait for the next scheduled run after failure. If you enable retries, count is the number of additional attempts, with a positive whole-second delay between them.
+The entries appear under **Task Scheduler Library → Endfield Helper** and run while you’re signed in. If you edit a registered schedule, save it, then use **Update in Windows…** in **Schedule → Overview**. Select the entries to update and confirm. Updates preserve whether each entry is enabled.
 
-Save schedule edits with Ctrl+S. On Windows, choose **Register with Windows…** in **Schedule → Overview**, then select the linked tasks. **Validate** asks Windows Task Scheduler to check their definitions without creating entries. **Register** creates one entry per selected task. From the CLI, `schedule preview` shows the launch actions and `schedule register` submits them.
+To stop a task from running on a schedule, look up its Windows entry with `schedule status SCHEDULE_ID TASK_ID` before unlinking it, then remove the entry in Task Scheduler. Unlinking only changes the saved workspace.
+
+## Command line
+
+These examples use the starter IDs. In the portable build, replace `uv run endfield-helper` with `.\endfield-helper.exe` in PowerShell.
 
 ```powershell
-uv run endfield-helper --config config.toml schedule register evening
-uv run endfield-helper --config config.toml schedule register evening endfield-main
+uv run endfield-helper run endfield-main
+uv run endfield-helper schedule preview evening
+uv run endfield-helper schedule register evening --validate-only
+uv run endfield-helper schedule register evening
+uv run endfield-helper schedule status evening
+uv run endfield-helper schedule update evening
 ```
 
-Omit the task IDs to register all linked tasks. Add `--validate-only` to check the definitions with Windows before registering. Each entry runs for the signed-in user. If an entry already exists, registration reports it and continues with the other selected tasks. Existing flat schedule records must move `kind` and `at` under `timing` and explicitly choose `catch_up`.
+- Add task IDs after the schedule ID to register a subset. `status` and `update` take one task ID when the schedule has multiple linked tasks. Add `--xml` to `status` to inspect the definition stored by Windows.
+- `run` uses the saved browser session. If it reports that login is required, use **Log in** in the workspace. Add `--notify` to get desktop notifications.
+- Scheduled runs use `endfield-helper-gui.exe` to avoid opening a terminal. On Windows, background task logs go to `%LOCALAPPDATA%\endfield-helper\logs\tasks.log` when stderr is unavailable.
 
-After saving edits, run `uv run endfield-helper --config config.toml schedule update evening` to apply them to Windows. The update preserves whether the entry is enabled and replaces the other Windows task settings with the generated definition. For a schedule with multiple linked tasks, add the task ID after the schedule ID in both `update` and `status`.
+## Config and browser profiles
 
-Run `uv run endfield-helper --config config.toml schedule status evening` to read the state and run history summary from Windows. Add `--xml` to see the effective actions, triggers, and settings stored in Task Scheduler.
+The first launch copies the [example TOML](endfield_helper/config/config.example.toml) into your per-user config directory. **Info** shows the active config path.
 
-## Run the existing browser workflow
+| Platform | Default config |
+| --- | --- |
+| Windows | `%LOCALAPPDATA%\endfield-helper\config.toml` |
+| macOS | `~/Library/Application Support/endfield-helper/config.toml` |
+| Linux | `$XDG_CONFIG_HOME/endfield-helper/config.toml`, with `~/.config` as the fallback root |
 
-The standalone sign-in workflow still runs independently of the mock workspace and its configuration:
+Put `--config PATH` before the command to select another TOML file. Launch with `--in-memory` for a scratch workspace.
 
-```powershell
-uv run playwright install chromium
-uv run playwright-demo --manual-login
-uv run playwright-demo --unattended
+A **profile** selects a browser data directory and a Chrome profile within it, usually `Default`. A **task** picks a profile and an automation. A **schedule** sets a daily time and can link several tasks. Relative browser data paths resolve against the saved TOML file’s parent directory. Create another profile and task for each additional account.
+
+## Build and release
+
+```sh
+uv build
+pwsh -File packaging/windows/build.ps1
 ```
 
-`--manual-login` opens a browser for authentication. `--unattended` claims headlessly and exits nonzero if login is required. The flags are mutually exclusive. Ctrl+C cleans up and returns exit code 130.
+`uv build` produces the Python wheel and source archive. Run the script on Windows with PowerShell 7.4 or newer to build the portable folder and ZIP under `dist/`.
 
-The legacy workflow uses the project's `chrome-data-dir` and its default Chrome profile. Its existing `LDA_CHROME_DATA_DIR` environment override selects the parent directory under which `chrome-data-dir` is stored. The new Profile records are not connected to this workflow yet.
+On GitHub, run **Actions → Release Windows bundle → Run workflow** on `main`. The [workflow](.github/workflows/release-windows.yml) builds the ZIP and publishes it to the release tag derived from the version in `pyproject.toml`.
 
-### Windows Task Scheduler
+The workspace shell is in [`ui/`](endfield_helper/ui), the browser workflow is in [`automations/endfield/`](endfield_helper/automations/endfield), and the scheduler interface and Windows backend are in [`schedules/`](endfield_helper/schedules). Use the `mock` automation to exercise the workspace without opening a browser.
 
-For an existing manual setup, choose the schedule explicitly and use:
+## Existing standalone installs
 
-- Program: the absolute path to `.venv\Scripts\akef-signin.exe`.
-- Arguments: `--unattended`.
+`uv run playwright-demo --manual-login` and `uv run playwright-demo --unattended` still use the standalone browser session. On Windows, existing scheduled tasks can keep using `akef-signin.exe --unattended`.
 
-This Windows entry point does not allocate a console window. When no console stream is available, logs go to `%LOCALAPPDATA%\endfield-helper\logs\signin.log`. Launch the login flow manually before scheduling unattended claims.
+Set `LDA_CHROME_DATA_DIR` to the **parent** of the standalone `chrome-data-dir`. Workspace tasks use the paths saved in their profiles. When the standalone launcher has no console stream on Windows, it writes to `%LOCALAPPDATA%\endfield-helper\logs\signin.log`.
 
-Keep the checkout and virtual environment at a stable location. After moving the project, run `uv sync` and update the scheduled action's executable path. Choose missed-run, wake, battery, and retry settings yourself; the setup workspace does not manage them yet.
+## License
 
-## Development
-
-### Windows portable build
-
-`uv build` produces the installable Python wheel and source archive through Hatchling.
-
-From the checkout, run `pwsh -File packaging/windows/build.ps1`. The build uses the locked Python dependencies and includes the matching Chromium build. It produces `dist/endfield-helper-windows.zip` and the unpacked `dist/Endfield Helper` folder. Both launchers need the `_internal` directory.
-
-Open `endfield-helper.exe` for the workspace or CLI. Pass `--config path/to/config.toml` to open a saved workspace. Task Scheduler uses `endfield-helper-gui.exe` from the same folder. Keep the bundle at a stable path once you register tasks.
-
-On GitHub, run **Actions → Release Windows bundle → Run workflow** on `main`. The workflow builds the portable ZIP and attaches it to a GitHub Release tagged with the version from `pyproject.toml` (for example, `v0.1.0`).
-
-### Code layout
-
-- `config/`: TOML loading and saving.
-- `tasks/`, `profiles/`, and `schedules/`: each feature's saved records, Textual page, and editor where available.
-- `app/`: the shared app model, cross-feature ID lookups, and automation setup.
-- `cli.py`: the workspace and task-run command line.
-- `automations/endfield/`: the Playwright workflow and workspace adapter.
-- `reporting/`: the automation report interface, logs, and flyout delivery.
-- `automations/mock.py`: simulated automation behavior.
-- `ui/app.py`: application shell.
-- `ui/pages/`: workspace-wide tabs such as Info and Settings.
-- `ui/components/`: optional automation controls supplied by the UI; automation implementations do not import Textual.
-- `signin.py`: compatibility entry point for existing scheduled tasks.
-
-Local experiments live in the ignored `random shit/` directory.
-
-## Copyright
-
-Project code is dual-licensed under MIT or Apache-2.0; see `LICENSE`.
-The Arknights: Endfield icon is a third-party asset excluded from those licenses.
+Project code is dual-licensed under MIT or Apache-2.0. See [LICENSE](LICENSE). The Arknights: Endfield icon is a third-party asset excluded from those licenses.
