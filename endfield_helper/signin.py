@@ -7,8 +7,8 @@ import sys
 
 from rich.logging import RichHandler
 
+from endfield_helper.automations.endfield.browser import playwright_session
 from endfield_helper.automations.endfield.workflow import (
-    _playwright,
     claim_loop,
     logger,
     manual_login,
@@ -41,7 +41,7 @@ def configure_logging(*, unattended: bool) -> None:
 async def run_claim(*, unattended: bool) -> int:
     """Run the standalone claim flow, offering login only in interactive mode."""
     logger.info("Starting sign-in automation.")
-    async with _playwright() as playwright:
+    async with playwright_session() as playwright:
         result = await claim_loop(playwright)
         if result is ClaimResult.LOGIN_REQUIRED:
             if unattended:
@@ -102,7 +102,7 @@ def main() -> int:
     async def run_program() -> int:
         try:
             if args.manual_login:
-                async with _playwright() as playwright:
+                async with playwright_session() as playwright:
                     return 0 if await manual_login(playwright) else 1
             return await run_claim(unattended=args.unattended)
         except Exception as error:

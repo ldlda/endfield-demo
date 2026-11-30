@@ -24,8 +24,9 @@ class EndfieldAutomation(Automation):
             )
 
         from endfield_helper.automations.endfield import workflow
+        from endfield_helper.automations.endfield.browser import playwright_session
 
-        async with workflow._playwright() as playwright:
+        async with playwright_session() as playwright:
             result = await workflow.claim_loop(
                 playwright, profile=profile, report=self.report
             )
@@ -37,8 +38,9 @@ class EndfieldAutomation(Automation):
 
     async def login(self, profile: Profile) -> None:
         from endfield_helper.automations.endfield import workflow
+        from endfield_helper.automations.endfield.browser import playwright_session
 
-        async with workflow._playwright() as playwright:
+        async with playwright_session() as playwright:
             if not await workflow.manual_login(
                 playwright, profile=profile, report=self.report
             ):
