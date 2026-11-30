@@ -1,6 +1,8 @@
 """Register feature commands and launch the workspace by default."""
 
 import argparse
+import subprocess
+import sys
 from collections.abc import Callable
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
@@ -58,17 +60,36 @@ def main(
     commands = parser.add_subparsers(dest="command")
     register_task_commands(commands)
     register_schedule_commands(commands)
+    install = commands.add_parser(
+        "install-browser", help="Install the Chromium build required by this app."
+    )
+    install.set_defaults(handler=_install_browser, needs_config=False)
     args = parser.parse_args()
     if args.command is not None:
         if args.in_memory:
             parser.error("--in-memory is only available when opening the workspace")
-        if args.config is None:
+        if args.config is None and getattr(args, "needs_config", True):
             args.config = default_config_path()
             if not args.config.is_file():
                 parser.error(
                     f"Default config is missing: {args.config}. Open the workspace first or pass --config PATH."
                 )
     return args.handler(args, parser)
+
+
+def _install_browser(_args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
+    """Install Chromium using Playwright from the current app environment."""
+    if getattr(sys, "frozen", False):
+        print("Chromium is included in this bundle.")
+        return 0
+    try:
+        return subprocess.run(
+            [sys.executable, "-m", "playwright", "install", "chromium"], check=False
+        ).returncode
+    except KeyboardInterrupt:
+        return 130
+    except OSError as error:
+        parser.error(f"Could not start the browser installer: {error}")
 
 
 def open_workspace(config_path: Path | None) -> int:
