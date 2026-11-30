@@ -20,11 +20,10 @@ from textual.widgets import (
     Switch,
 )
 
+from endfield_helper.schedules.duration import DELAY_UNITS, delay_unit
 from endfield_helper.schedules.model import Schedule
 from endfield_helper.tasks.model import Task
 from endfield_helper.ui.components.check_list import CheckList
-
-DELAY_UNITS = [("Seconds", 1), ("Minutes", 60), ("Hours", 3600)]
 
 
 class ScheduleEditor(Vertical):
@@ -124,16 +123,8 @@ class ScheduleEditor(Vertical):
                     )
                 with Vertical():
                     yield Label("Delay")
-                    # Use the largest exact unit so opening and applying never rounds.
                     seconds = retry.delay_seconds if retry else 0
-                    unit = next(
-                        (
-                            factor
-                            for _, factor in reversed(DELAY_UNITS)
-                            if seconds and seconds % factor == 0
-                        ),
-                        60,
-                    )
+                    unit = delay_unit(seconds)[1] if retry else 60
                     with Horizontal(id="retry-delay-inputs"):
                         yield Input(
                             str(seconds // unit) if retry else "",

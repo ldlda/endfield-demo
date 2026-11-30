@@ -14,6 +14,7 @@ from textual.widgets import Button, Input, OptionList, Static, TabbedContent, Ta
 from textual.widgets.option_list import Option
 
 from endfield_helper.config import Config
+from endfield_helper.schedules.duration import format_delay
 from endfield_helper.schedules.editor import ScheduleEditor
 from endfield_helper.schedules.model import Schedule
 from endfield_helper.schedules.windows import query_schedule
@@ -129,7 +130,8 @@ class SchedulePage(TabPane):
             catch_up = "On" if schedule.catch_up else "Off"
             retry = schedule.retry
             retry_summary = (
-                f"{retry.count} retries, {retry.delay_seconds}s apart"
+                f"{retry.count} {'retry' if retry.count == 1 else 'retries'}, "
+                f"{format_delay(retry.delay_seconds)} apart"
                 if retry
                 else "No retries"
             )
