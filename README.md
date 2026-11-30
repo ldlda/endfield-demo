@@ -99,6 +99,8 @@ From the checkout, run `pwsh -File packaging/windows/build.ps1`. The build uses 
 
 Open `endfield-helper.exe` for the workspace or CLI. Pass `--config path/to/config.toml` to open a saved workspace. Task Scheduler uses `endfield-helper-gui.exe` from the same folder. Keep the bundle at a stable path once you register tasks.
 
+On GitHub, run **Actions → Release Windows bundle → Run workflow** on `main`. The workflow builds the portable ZIP and attaches it to a GitHub Release tagged with the version from `pyproject.toml` (for example, `v0.1.0`).
+
 ### Code layout
 
 - `config/`: TOML loading and saving.
