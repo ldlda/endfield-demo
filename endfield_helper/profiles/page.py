@@ -159,12 +159,8 @@ class ProfilesPage(TabPane):
             return
         self.selected_profile_id = event.option.id
         self.show_profile()
-        if (
-            self.query_one("#profile-details", TabbedContent).active
-            == "profile-edit-pane"
-        ):
-            self._adding_profile = False
-            self.load_selected_profile()
+        self._adding_profile = False
+        self.load_selected_profile()
 
     def profile_saved(
         self, profile: Profile | None, *, previous: Profile | None
@@ -185,7 +181,9 @@ class ProfilesPage(TabPane):
         profile = (
             self.model.profiles.get(profile_id) if profile_id is not None else None
         )
-        self.query_one(ProfileEditor).load_profile(profile)
+        editor = self.query_one(ProfileEditor)
+        if editor.editing_profile is not profile:
+            editor.load_profile(profile)
 
     @on(Button.Pressed, "#add-profile")
     def add_profile(self, event: Button.Pressed) -> None:
@@ -210,6 +208,7 @@ class ProfilesPage(TabPane):
 
     def finish_editor(self, profile: Profile | None, previous: Profile | None) -> None:
         self._adding_profile = False
+        self.query_one(ProfileEditor).load_profile(None)
         # Move focus out before switching panes. A focused child activates its tab.
         self.query_one("#add-profile", Button).focus()
         self.query_one(

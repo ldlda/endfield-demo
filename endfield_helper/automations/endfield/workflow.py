@@ -276,32 +276,40 @@ async def manual_login(
                 on_clicked=lambda: asyncio.create_task(focus_page(page)),
             )
 
-        close_task = asyncio.create_task(closed.wait())
-        wake_task = asyncio.create_task(
-            notify_schedule(timeout_ms / 1000, callback=notify_schedule_callback)
-        )
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + timeout_ms / 1000
 
-        try:
+        async def send_login_reminders() -> None:
             await report(
                 f"Please log in manually and close the browser. You have {duration}.",
                 title="Manual Login Required",
                 on_clicked=lambda: asyncio.create_task(focus_page(page)),
             )
+            await notify_schedule(
+                max(0, deadline - loop.time()), callback=notify_schedule_callback
+            )
+
+        close_task = asyncio.create_task(closed.wait())
+        reminder_task = asyncio.create_task(send_login_reminders())
+        try:
+            # Browser closure and the deadline are independent of notification delivery.
             done, _ = await asyncio.wait(
-                {close_task, wake_task},
+                {close_task, reminder_task},
+                timeout=max(0, deadline - loop.time()),
                 return_when=asyncio.FIRST_COMPLETED,
             )
             close_task_finished_first = close_task in done
+            if not close_task_finished_first and reminder_task in done:
+                reminder_task.result()
         finally:
             context.remove_listener("close", mark_closed)
             # Neither the reminder timer nor the close watcher may outlive login.
-            for task in (close_task, wake_task):
+            for task in (close_task, reminder_task):
                 if not task.done():
                     task.cancel()
-            await asyncio.gather(close_task, wake_task, return_exceptions=True)
+            await asyncio.gather(close_task, reminder_task, return_exceptions=True)
 
     if not close_task_finished_first:
-        wake_task.result()
         logger.warning("Manual login timed out.")
         return False
 

@@ -67,13 +67,15 @@ class ScheduleSubmissionPrompt(ModalScreen[list[str]]):
     @on(SelectionList.SelectedChanged, "#register-tasks")
     def selection_changed(self) -> None:
         self.query_one("#validation-result", Static).update("")
-        self.refresh_actions()
+        self.refresh_actions(self.query_one(CheckList))
 
-    def refresh_actions(self) -> None:
-        checklist = self.query_one(CheckList)
+    def refresh_actions(self, checklist: CheckList) -> None:
         unavailable = checklist.disabled or not checklist.selected
-        self.query_one("#validate-registration", Button).disabled = unavailable
-        self.query_one("#confirm-submission", Button).disabled = unavailable
+        # Dismissing the modal can remove these buttons before its worker unwinds.
+        for button in self.query("#validate-registration, #confirm-submission").results(
+            Button
+        ):
+            button.disabled = unavailable
 
     @on(Button.Pressed, "#validate-registration")
     @work
@@ -82,14 +84,14 @@ class ScheduleSubmissionPrompt(ModalScreen[list[str]]):
         if checklist.disabled or not checklist.selected:
             return
         checklist.disabled = True
-        self.refresh_actions()
+        self.refresh_actions(checklist)
         result = self.query_one("#validation-result", Static)
         result.update(f"Validating with {self.backend_name}…")
         try:
             result.update(await self.validate_tasks(list(checklist.selected)))
         finally:
             checklist.disabled = False
-            self.refresh_actions()
+            self.refresh_actions(checklist)
 
     @on(Button.Pressed, "#confirm-submission")
     def confirm(self) -> None:

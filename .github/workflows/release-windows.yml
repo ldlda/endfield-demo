@@ -17,7 +17,6 @@ jobs:
       - name: Check out the release commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
           persist-credentials: false
 
       - name: Install uv
@@ -45,8 +44,15 @@ jobs:
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           $tag = "v$(uv version --short)"
-          # gh uses an existing tag as-is, so verify it names the built commit.
-          if ((git tag --list $tag) -and ((git tag --points-at $env:GITHUB_SHA) -notcontains $tag)) {
+          # Create the tag atomically, then resolve it remotely before publishing.
+          try {
+              gh api --method POST "repos/$env:GH_REPO/git/refs" -f "ref=refs/tags/$tag" -f "sha=$env:GITHUB_SHA" --silent
+          } catch [System.Management.Automation.NativeCommandExitException] {
+              # A previous attempt or another writer may already have created it.
+              Write-Host "Tag creation returned an error. Checking the remote tag before proceeding."
+          }
+          $tagCommit = gh api "repos/$env:GH_REPO/commits/refs/tags/$tag" --jq '.sha'
+          if ($tagCommit -ne $env:GITHUB_SHA) {
               throw "Tag $tag already points to another commit. Bump the project version before releasing."
           }
-          gh release create $tag dist/endfield-helper-windows.zip --target $env:GITHUB_SHA --generate-notes
+          gh release create $tag dist/endfield-helper-windows.zip --verify-tag --generate-notes

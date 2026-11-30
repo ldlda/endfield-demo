@@ -233,7 +233,10 @@ class SchedulePage(TabPane):
             message = await self.submit_saved(schedule, chosen, operation)
         finally:
             self._submitting.discard(schedule.id)
-        self._scheduler_status[schedule.id] = message
+        if any(item is schedule for item in self.config.schedules):
+            self._scheduler_status[schedule.id] = message
+        else:
+            self._scheduler_status.pop(schedule.id, None)
         self.show_schedule()
 
     async def submit_saved(
