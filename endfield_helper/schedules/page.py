@@ -18,7 +18,12 @@ from endfield_helper.schedules.backend import scheduler_backend
 from endfield_helper.schedules.duration import format_delay
 from endfield_helper.schedules.editor import ScheduleEditor
 from endfield_helper.schedules.model import Schedule
-from endfield_helper.schedules.register_prompt import RegisterPrompt
+from endfield_helper.schedules.submission import (
+    ScheduleSubmission,
+    ScheduleWrite,
+    submit_saved_schedule,
+)
+from endfield_helper.schedules.submission_prompt import ScheduleSubmissionPrompt
 
 
 class SchedulePage(TabPane):
@@ -39,7 +44,7 @@ class SchedulePage(TabPane):
     #scheduler-status { height: auto; color: $text-muted; margin-top: 1; }
     SchedulePage.compact #schedule-workspace { layout: vertical; overflow-y: auto; }
     SchedulePage.compact #schedule-list { height: 5; }
-    SchedulePage.compact #scheduler-actions { layout: vertical; }
+    SchedulePage.stacked-actions #scheduler-actions { layout: vertical; }
     SchedulePage.compact #schedule-sidebar {
         width: 100%; height: auto; margin: 0 0 1 0;
     }
@@ -58,7 +63,7 @@ class SchedulePage(TabPane):
         self._editor_finished = True
         self._scheduler_status: dict[str, str] = {}
         self._checking: set[str] = set()
-        self._registering: set[str] = set()
+        self._submitting: set[str] = set()
 
     def compose(self) -> ComposeResult:
         with Horizontal(id="schedule-workspace"):
@@ -72,23 +77,29 @@ class SchedulePage(TabPane):
                 ):
                     yield Static("", id="schedule-title", markup=False)
                     yield Static("", id="schedule-summary", markup=False)
+                    backend_name = self.scheduler.name if self.scheduler else ""
                     with Horizontal(id="scheduler-actions"):
-                        backend_name = self.scheduler.name if self.scheduler else ""
                         yield Button(
                             f"Register with {backend_name}…", id="register-schedule"
                         )
-                        yield Button(
-                            f"Check {backend_name} status", id="check-schedule"
-                        )
+                        yield Button(f"Update in {backend_name}…", id="update-schedule")
+                    yield Button(f"Check {backend_name} status", id="check-schedule")
                     yield Static("", id="scheduler-status", markup=False)
                 yield TabPane("Edit", id="schedule-edit-pane")
 
     def on_mount(self) -> None:
-        self.set_class(self.app.size.width < 78, "compact")
+        self.apply_width(self.app.size.width)
         self.refresh_schedules()
 
     def on_resize(self, event: Resize) -> None:
-        self.set_class(event.size.width < 78, "compact")
+        self.apply_width(event.size.width)
+
+    def apply_width(self, width: int) -> None:
+        compact = width < 78
+        # The sidebar takes horizontal space only in the non-compact layout.
+        overview_width = width if compact else width - 36
+        self.set_class(compact, "compact")
+        self.set_class(overview_width < 60, "stacked-actions")
 
     def on_show(self) -> None:
         if self.is_mounted:
@@ -125,7 +136,8 @@ class SchedulePage(TabPane):
         tabs = self.query_one("#schedule-details", TabbedContent)
         button = self.query_one("#check-schedule", Button)
         register = self.query_one("#register-schedule", Button)
-        register.display = (
+        update = self.query_one("#update-schedule", Button)
+        update.display = register.display = (
             self.scheduler is not None
             and self.config_path is not None
             and schedule is not None
@@ -167,8 +179,8 @@ class SchedulePage(TabPane):
                 and self.config_path is not None
                 and len(schedule.task_ids) == 1
             )
-            busy = schedule.id in self._checking or schedule.id in self._registering
-            button.disabled = register.disabled = busy
+            busy = schedule.id in self._checking or schedule.id in self._submitting
+            button.disabled = register.disabled = update.disabled = busy
         self.query_one("#schedule-title", Static).update(title)
         self.query_one("#schedule-summary", Static).update(summary)
         self.query_one("#scheduler-status", Static).update(
@@ -176,73 +188,75 @@ class SchedulePage(TabPane):
         )
 
     @on(Button.Pressed, "#register-schedule")
-    def request_registration(self, event: Button.Pressed) -> None:
+    @on(Button.Pressed, "#update-schedule")
+    def request_submission(self, event: Button.Pressed) -> None:
         event.stop()
         schedule = self.selected_schedule()
         if (
             self.scheduler is None
             or schedule is None
             or not schedule.task_ids
-            or schedule.id in self._registering
+            or schedule.id in self._submitting
         ):
             return
         names = {task.id: task.name for task in self.config.tasks}
+        operation: ScheduleWrite = (
+            "update" if event.button.id == "update-schedule" else "register"
+        )
 
-        def register_selected(chosen: list[str] | None) -> None:
+        def submit_selected(chosen: list[str] | None) -> None:
             if chosen:
-                self.submit_registration(schedule, chosen)
+                self.submit_schedule(schedule, chosen, operation)
 
         self.app.push_screen(
-            RegisterPrompt(
+            ScheduleSubmissionPrompt(
                 schedule.name,
                 [(task_id, names[task_id]) for task_id in schedule.task_ids],
                 self.scheduler.name,
-                lambda chosen: self.submit_saved(schedule, chosen, validate_only=True),
+                operation,
+                lambda chosen: self.submit_saved(schedule, chosen, "validate"),
             ),
-            register_selected,
+            submit_selected,
         )
 
     @work
-    async def submit_registration(self, schedule: Schedule, chosen: list[str]) -> None:
-        path = self.config_path
-        if path is None or self.scheduler is None or schedule.id in self._registering:
+    async def submit_schedule(
+        self, schedule: Schedule, chosen: list[str], operation: ScheduleWrite
+    ) -> None:
+        if self.scheduler is None or schedule.id in self._submitting:
             return
-        self._registering.add(schedule.id)
-        self._scheduler_status[schedule.id] = f"Registering with {self.scheduler.name}…"
+        self._submitting.add(schedule.id)
+        action = "Updating in" if operation == "update" else "Registering with"
+        self._scheduler_status[schedule.id] = f"{action} {self.scheduler.name}…"
         self.show_schedule()
         try:
-            message = await self.submit_saved(schedule, chosen)
+            message = await self.submit_saved(schedule, chosen, operation)
         finally:
-            self._registering.discard(schedule.id)
+            self._submitting.discard(schedule.id)
         self._scheduler_status[schedule.id] = message
         self.show_schedule()
 
     async def submit_saved(
-        self, schedule: Schedule, chosen: list[str], *, validate_only: bool = False
+        self, schedule: Schedule, chosen: list[str], operation: ScheduleSubmission
     ) -> str:
-        """Submit the same saved definition for validation or registration."""
+        """Run the scheduler off the UI thread and summarize each result."""
         path, scheduler = self.config_path, self.scheduler
         if path is None or scheduler is None:
             return "A saved schedule and a supported scheduler are required."
         try:
-            saved = await asyncio.to_thread(Config.load, path)
-            saved_schedule = next(
-                (item for item in saved.schedules if item.id == schedule.id), None
-            )
-            if saved_schedule is None or saved_schedule != schedule:
-                raise ValueError("Save the schedule with Ctrl+S before continuing.")
             results = await asyncio.to_thread(
-                scheduler.register_schedule,
-                path,
-                saved_schedule,
-                chosen,
-                validate_only=validate_only,
+                submit_saved_schedule, scheduler, path, schedule, chosen, operation
             )
         except (OSError, ValueError, TOMLKitError) as error:
             return str(error)
-        validation_message = f"Validated by {scheduler.name}" if validate_only else None
+        if operation == "validate":
+            return "\n".join(
+                f"{result.task_id}: {result.error or f'Validated by {scheduler.name}'}"
+                for result in results
+            )
+        action = "Updated" if operation == "update" else "Registered"
         return "\n".join(
-            f"{result.task_id}: {result.error or validation_message or f'Registered at {result.path}'}"
+            f"{result.task_id}: {result.error or f'{action} at {result.path}'}"
             for result in results
         )
 

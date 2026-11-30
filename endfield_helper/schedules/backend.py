@@ -34,7 +34,7 @@ class TaskStatus:
 
 @dataclass(frozen=True)
 class RegistrationResult:
-    """The path or error for one selected task."""
+    """The path or error for one task submitted to the scheduler."""
 
     task_id: str
     path: str | None = None

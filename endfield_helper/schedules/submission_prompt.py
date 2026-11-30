@@ -1,4 +1,4 @@
-"""Choose the linked tasks to register for the selected schedule."""
+"""Choose the linked tasks to submit for the selected schedule."""
 
 from collections.abc import Awaitable, Callable
 from typing import ClassVar
@@ -11,22 +11,23 @@ from textual.containers import Horizontal, VerticalScroll
 from textual.screen import ModalScreen
 from textual.widgets import Button, SelectionList, Static
 
+from endfield_helper.schedules.submission import ScheduleWrite
 from endfield_helper.ui.components.check_list import CheckList
 
 
-class RegisterPrompt(ModalScreen[list[str]]):
-    """Choose which linked tasks to validate or register with the scheduler."""
+class ScheduleSubmissionPrompt(ModalScreen[list[str]]):
+    """Choose which linked tasks to validate, register, or update."""
 
     BINDINGS: ClassVar[list[BindingType]] = [("escape", "cancel", "Cancel")]
     CSS = """
-    RegisterPrompt { align: center middle; }
-    RegisterPrompt > VerticalScroll {
+    ScheduleSubmissionPrompt { align: center middle; }
+    ScheduleSubmissionPrompt > VerticalScroll {
         width: 68; max-width: 100%; height: auto; max-height: 100%;
         padding: 1 2; background: $surface;
     }
-    RegisterPrompt CheckList { height: auto; max-height: 10; margin: 1 0; }
-    RegisterPrompt Horizontal { height: auto; }
-    RegisterPrompt Button { width: 1fr; min-width: 8; }
+    ScheduleSubmissionPrompt CheckList { height: auto; max-height: 10; margin: 1 0; }
+    ScheduleSubmissionPrompt Horizontal { height: auto; }
+    ScheduleSubmissionPrompt Button { width: 1fr; min-width: 8; }
     #validation-result { height: auto; }
     """
 
@@ -35,18 +36,23 @@ class RegisterPrompt(ModalScreen[list[str]]):
         schedule_name: str,
         tasks: list[tuple[str, str]],
         backend_name: str,
+        operation: ScheduleWrite,
         validate: Callable[[list[str]], Awaitable[str]],
     ) -> None:
         super().__init__()
         self.schedule_name = schedule_name
         self.tasks = tasks
         self.backend_name = backend_name
+        self.operation = operation
         self.validate_tasks = validate
 
     def compose(self) -> ComposeResult:
+        action = self.operation.capitalize()
+        preposition = "in" if self.operation == "update" else "with"
         with VerticalScroll():
             yield Static(
-                f"Register {self.schedule_name} with {self.backend_name}", markup=False
+                f"{action} {self.schedule_name} {preposition} {self.backend_name}",
+                markup=False,
             )
             yield CheckList(
                 *((Text(name), task_id, True) for task_id, name in self.tasks),
@@ -54,7 +60,7 @@ class RegisterPrompt(ModalScreen[list[str]]):
             )
             with Horizontal():
                 yield Button("Validate", id="validate-registration")
-                yield Button("Register", variant="primary", id="confirm-registration")
+                yield Button(action, variant="primary", id="confirm-submission")
                 yield Button("Cancel", id="cancel-registration")
             yield Static("", id="validation-result", markup=False)
 
@@ -67,7 +73,7 @@ class RegisterPrompt(ModalScreen[list[str]]):
         checklist = self.query_one(CheckList)
         unavailable = checklist.disabled or not checklist.selected
         self.query_one("#validate-registration", Button).disabled = unavailable
-        self.query_one("#confirm-registration", Button).disabled = unavailable
+        self.query_one("#confirm-submission", Button).disabled = unavailable
 
     @on(Button.Pressed, "#validate-registration")
     @work
@@ -85,8 +91,8 @@ class RegisterPrompt(ModalScreen[list[str]]):
             checklist.disabled = False
             self.refresh_actions()
 
-    @on(Button.Pressed, "#confirm-registration")
-    def register(self) -> None:
+    @on(Button.Pressed, "#confirm-submission")
+    def confirm(self) -> None:
         selected = self.query_one(CheckList).selected
         if selected:
             self.dismiss(list(selected))
