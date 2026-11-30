@@ -187,6 +187,11 @@ class SchedulePage(TabPane):
         ):
             return
         names = {task.id: task.name for task in self.config.tasks}
+
+        def register_selected(chosen: list[str] | None) -> None:
+            if chosen:
+                self.submit_registration(schedule, chosen)
+
         self.app.push_screen(
             RegisterPrompt(
                 schedule.name,
@@ -194,9 +199,7 @@ class SchedulePage(TabPane):
                 self.scheduler.name,
                 lambda chosen: self.submit_saved(schedule, chosen, validate_only=True),
             ),
-            lambda chosen: (
-                self.submit_registration(schedule, chosen) if chosen else None
-            ),
+            register_selected,
         )
 
     @work
@@ -226,7 +229,7 @@ class SchedulePage(TabPane):
             saved_schedule = next(
                 (item for item in saved.schedules if item.id == schedule.id), None
             )
-            if saved_schedule != schedule:
+            if saved_schedule is None or saved_schedule != schedule:
                 raise ValueError("Save the schedule with Ctrl+S before continuing.")
             results = await asyncio.to_thread(
                 scheduler.register_schedule,
