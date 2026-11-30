@@ -2,15 +2,23 @@
 
 import subprocess
 import sys
-from dataclasses import dataclass
+from collections.abc import Sequence
 from datetime import date, datetime
 from hashlib import sha256
 from os.path import normcase
 from pathlib import Path
 from typing import Any
+from xml.etree import ElementTree
 
 from endfield_helper.app.executables import windows_launcher
+from endfield_helper.schedules.backend import (
+    LaunchAction,
+    RegistrationResult,
+    TaskStatus,
+)
 from endfield_helper.schedules.model import Schedule
+
+name = "Windows"
 
 # Values from the Task Scheduler COM enums. Different enums can reuse a value.
 TASK_VALIDATE_ONLY = 1
@@ -26,59 +34,41 @@ COM_ALREADY_EXISTS = 0x800700B7
 TASK_STATES = {0: "Unknown", 1: "Disabled", 2: "Queued", 3: "Ready", 4: "Running"}
 
 
-@dataclass(frozen=True)
-class WindowsExecAction:
-    """The executable, Windows argument string, and working directory."""
-
-    path: str
-    arguments: str
-    working_directory: str
-
-
-@dataclass(frozen=True)
-class WindowsTaskStatus:
-    """Runtime state and effective definition read from Task Scheduler."""
-
-    path: str
-    state: str
-    enabled: bool
-    last_run: datetime | None
-    last_result: int
-    next_run: datetime | None
-    xml: str
-
-
 def _task_time(value: datetime | None) -> datetime | None:
     """COM uses a zero DATE, in 1899, when a task has no run time."""
     return value if value is not None and value.year > 1899 else None
 
 
-def query_schedule(config_path: Path, schedule: Schedule) -> WindowsTaskStatus:
+def query_schedule(
+    config_path: Path, schedule: Schedule, task_id: str | None = None
+) -> TaskStatus:
     """Read the registered task without generating or applying any settings."""
     if sys.platform != "win32":
         raise ValueError("Windows Task Scheduler requires Windows.")
-    _single_task_id(schedule)
+    task_id = _resolve_task_id(schedule, task_id)
     from pythoncom import CoInitialize, CoUninitialize
     from pywintypes import com_error
     from win32com.client import Dispatch
 
-    name = _task_name(config_path, schedule.id)
+    name = _task_name(config_path, schedule.id, task_id)
     path = f"{TASK_FOLDER}\\{name}"
     # Textual can query from a worker thread, which needs its own COM apartment.
     CoInitialize()
-    service = task = None
+    service = folder = task = None
     try:
         service = Dispatch("Schedule.Service")
         service.Connect()
-        task = service.GetFolder(TASK_FOLDER).GetTask(name)
-        return WindowsTaskStatus(
+        folder = service.GetFolder(TASK_FOLDER)
+        legacy = _legacy_task_name(folder, config_path, schedule.id, task_id)
+        task = folder.GetTask(legacy or name)
+        return TaskStatus(
             path=task.Path,
             state=TASK_STATES.get(task.State, "Unknown"),
             enabled=bool(task.Enabled),
             last_run=_task_time(task.LastRunTime),
             last_result=task.LastTaskResult,
             next_run=_task_time(task.NextRunTime),
-            xml=task.Xml,
+            definition=task.Xml,
         )
     except com_error as error:
         if _com_status(error) == COM_FILE_NOT_FOUND:
@@ -87,38 +77,64 @@ def query_schedule(config_path: Path, schedule: Schedule) -> WindowsTaskStatus:
             message = f"Windows Task Scheduler: {_com_error_message(error)}"
     finally:
         # Release COM proxies before tearing down the worker's apartment.
-        task = service = None
+        task = folder = service = None
         CoUninitialize()
     raise ValueError(message)
 
 
-def build_action(config_path: Path, task_id: str) -> WindowsExecAction:
+def build_action(config_path: Path, task_id: str) -> LaunchAction:
     """Use the current installation's console-free task entry point."""
     launcher = windows_launcher("gui")
-
     config_path = config_path.resolve()
-    # Task Scheduler takes the executable and its argument string separately.
-    arguments = subprocess.list2cmdline(
-        ["--config", str(config_path), "run", "--", task_id]
+    return LaunchAction(
+        str(launcher), _action_arguments(config_path, task_id), str(config_path.parent)
     )
-    return WindowsExecAction(str(launcher), arguments, str(config_path.parent))
 
 
-def _single_task_id(schedule: Schedule) -> str:
-    """Keep existing registration identities until pair reconciliation is available."""
-    if len(schedule.task_ids) != 1:
-        raise ValueError(
-            "Windows registration and status currently require one task per schedule. Use schedule preview to inspect multiple actions."
-        )
-    return schedule.task_ids[0]
+def _action_arguments(config_path: Path, task_id: str) -> str:
+    # Task Scheduler takes the executable and its argument string separately.
+    return subprocess.list2cmdline(
+        ["--config", str(config_path.resolve()), "run", "--", task_id]
+    )
 
 
-def _task_name(config_path: Path, schedule_id: str) -> str:
-    """Give each config path and schedule ID a stable Windows task name."""
-    # The NUL separates the two inputs to the hash. Windows paths cannot contain
-    # it, so the boundary is unambiguous. Only the hex digest goes to Windows.
-    identity = f"{normcase(str(config_path.resolve()))}\0{schedule_id}"
+def _resolve_task_id(schedule: Schedule, task_id: str | None) -> str:
+    """Allow the task ID to be omitted when the pair is unambiguous."""
+    if task_id is None:
+        if len(schedule.task_ids) != 1:
+            raise ValueError("Specify one linked task ID for this schedule.")
+        return schedule.task_ids[0]
+    if task_id not in schedule.task_ids:
+        raise ValueError(f"Task {task_id} is not linked to {schedule.id}.")
+    return task_id
+
+
+def _task_name(config_path: Path, schedule_id: str, task_id: str | None = None) -> str:
+    """Name a pair, or reconstruct the old schedule-only name."""
+    base = normcase(str(config_path.resolve()))
+    identity = f"{base}\0{schedule_id}"
+    if task_id is not None:
+        # Prefix the pair format and length-frame IDs so arbitrary IDs stay distinct.
+        identity = f"\0{base}\0{len(schedule_id)}:{schedule_id}{task_id}"
     return f"Endfield Helper-{sha256(identity.encode()).hexdigest()[:24]}"
+
+
+def _legacy_task_name(
+    folder: Any, config_path: Path, schedule_id: str, task_id: str
+) -> str | None:
+    """Keep a previously registered entry when its launch action matches the pair."""
+    from pywintypes import com_error
+
+    name = _task_name(config_path, schedule_id)
+    try:
+        task = folder.GetTask(name)
+    except com_error as error:
+        if _com_status(error) == COM_FILE_NOT_FOUND:
+            return None
+        raise
+    root = ElementTree.fromstring(task.Xml)
+    action = root.findtext("{*}Actions/{*}Exec/{*}Arguments")
+    return name if action == _action_arguments(config_path, task_id) else None
 
 
 def _com_error_message(error: Exception) -> str:
@@ -160,7 +176,11 @@ def _registration_folder(service: Any) -> Any:
 
 
 def _build_definition(
-    service: Any, config_path: Path, schedule: Schedule, action: WindowsExecAction
+    service: Any,
+    config_path: Path,
+    schedule: Schedule,
+    task_id: str,
+    action: LaunchAction,
 ) -> Any:
     """Build an in-memory COM definition for the saved schedule."""
     retry = schedule.retry
@@ -168,7 +188,7 @@ def _build_definition(
     # argument must be zero. Discarding this object leaves no task behind.
     definition = service.NewTask(0)
     definition.RegistrationInfo.Description = (
-        f"{schedule.name} ({schedule.id}) from {config_path.resolve()}"
+        f"{schedule.name} ({schedule.id}) · {task_id} from {config_path.resolve()}"
     )
     definition.Principal.LogonType = TASK_LOGON_INTERACTIVE_TOKEN
     settings = definition.Settings
@@ -195,17 +215,11 @@ def _build_definition(
     return definition
 
 
-def _submit_definition(service: Any, name: str, definition: Any, operation: int) -> str:
-    """Choose the target folder and ask Windows to validate or write the task."""
-    if operation == TASK_VALIDATE_ONLY:
-        # Use the root so validation can run before our folder exists.
-        folder = service.GetFolder("\\")
-    elif operation == TASK_UPDATE:
-        folder = service.GetFolder(TASK_FOLDER)
+def _submit_definition(folder: Any, name: str, definition: Any, operation: int) -> str:
+    """Ask Windows to validate or write the task."""
+    if operation == TASK_UPDATE:
         # A schedule edit should not turn a paused task back on.
         definition.Settings.Enabled = folder.GetTask(name).Enabled
-    else:
-        folder = _registration_folder(service)
     folder.RegisterTaskDefinition(
         name,  # path: task name relative to this folder
         definition,  # definition: the task built in memory
@@ -218,20 +232,46 @@ def _submit_definition(service: Any, name: str, definition: Any, operation: int)
 
 
 def register_schedule(
-    config_path: Path, schedule: Schedule, *, validate_only: bool = False
-) -> str:
-    """Create a daily task for the current interactive user, or validate it."""
+    config_path: Path,
+    schedule: Schedule,
+    task_ids: Sequence[str] | None = None,
+    *,
+    validate_only: bool = False,
+) -> list[RegistrationResult]:
+    """Register each selected pair and report independent failures."""
+    selected = list(dict.fromkeys(schedule.task_ids if task_ids is None else task_ids))
+    if not selected:
+        raise ValueError("Select at least one linked task to register.")
+    unlinked = set(selected).difference(schedule.task_ids)
+    if unlinked:
+        raise ValueError(
+            f"Tasks not linked to {schedule.id}: {', '.join(sorted(unlinked))}"
+        )
     operation = TASK_VALIDATE_ONLY if validate_only else TASK_CREATE
-    return _submit_schedule(config_path, schedule, operation)
+    results = []
+    for task_id in selected:
+        try:
+            path = _submit_schedule(config_path, schedule, task_id, operation)
+        except (OSError, ValueError) as error:
+            results.append(RegistrationResult(task_id, error=str(error)))
+        else:
+            results.append(RegistrationResult(task_id, path=path))
+    return results
 
 
-def update_schedule(config_path: Path, schedule: Schedule) -> str:
+def update_schedule(
+    config_path: Path, schedule: Schedule, task_id: str | None = None
+) -> str:
     """Replace an existing Windows task with the saved schedule definition."""
-    return _submit_schedule(config_path, schedule, TASK_UPDATE)
+    return _submit_schedule(
+        config_path, schedule, _resolve_task_id(schedule, task_id), TASK_UPDATE
+    )
 
 
-def _submit_schedule(config_path: Path, schedule: Schedule, operation: int) -> str:
-    action = build_action(config_path, _single_task_id(schedule))
+def _submit_schedule(
+    config_path: Path, schedule: Schedule, task_id: str, operation: int
+) -> str:
+    action = build_action(config_path, task_id)
     retry = schedule.retry
     if retry is not None and not 60 <= retry.delay_seconds <= 31 * 86400:
         raise ValueError(
@@ -239,17 +279,32 @@ def _submit_schedule(config_path: Path, schedule: Schedule, operation: int) -> s
         )
 
     # Import Windows-only bindings after build_action has checked the platform.
+    from pythoncom import CoInitialize, CoUninitialize
     from pywintypes import com_error
     from win32com.client import Dispatch
 
+    CoInitialize()
+    service = folder = definition = None
     try:
         service = Dispatch("Schedule.Service")
         service.Connect()
-        definition = _build_definition(service, config_path, schedule, action)
-        return _submit_definition(
-            service, _task_name(config_path, schedule.id), definition, operation
-        )
+        definition = _build_definition(service, config_path, schedule, task_id, action)
+        name = _task_name(config_path, schedule.id, task_id)
+        if operation == TASK_VALIDATE_ONLY:
+            # Use the root so validation can run before our folder exists.
+            folder = service.GetFolder("\\")
+        else:
+            folder = (
+                _registration_folder(service)
+                if operation == TASK_CREATE
+                else service.GetFolder(TASK_FOLDER)
+            )
+            name = _legacy_task_name(folder, config_path, schedule.id, task_id) or name
+        return _submit_definition(folder, name, definition, operation)
     except com_error as error:
         raise ValueError(
             f"Windows Task Scheduler: {_com_error_message(error)}"
         ) from error
+    finally:
+        definition = folder = service = None
+        CoUninitialize()

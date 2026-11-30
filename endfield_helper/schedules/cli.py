@@ -1,18 +1,14 @@
-"""Inspect how saved schedules will run on Windows."""
+"""Inspect and apply saved schedules using the current platform's scheduler."""
 
 import argparse
 import json
+import sys
 from dataclasses import asdict
 
 from tomlkit.exceptions import TOMLKitError
 
 from endfield_helper.config import Config
-from endfield_helper.schedules.windows import (
-    build_action,
-    query_schedule,
-    register_schedule,
-    update_schedule,
-)
+from endfield_helper.schedules.backend import require_scheduler
 
 
 def register_commands(commands: argparse._SubParsersAction) -> None:
@@ -25,9 +21,12 @@ def register_commands(commands: argparse._SubParsersAction) -> None:
     preview.add_argument("schedule_id", help="Schedule ID from the configuration.")
     preview.set_defaults(handler=_preview)
     register = subcommands.add_parser(
-        "register", help="Create a Windows scheduled task."
+        "register", help="Create a Windows scheduled task for each selected pair."
     )
     register.add_argument("schedule_id", help="Schedule ID from the configuration.")
+    register.add_argument(
+        "task_ids", nargs="*", metavar="TASK_ID", help="Linked task IDs (default: all)."
+    )
     register.add_argument(
         "--validate-only",
         action="store_true",
@@ -38,9 +37,11 @@ def register_commands(commands: argparse._SubParsersAction) -> None:
         "update", help="Apply a saved schedule to its existing Windows task."
     )
     update.add_argument("schedule_id", help="Schedule ID from the configuration.")
+    update.add_argument("task_id", nargs="?", help="Linked task ID if needed.")
     update.set_defaults(handler=_update)
     status = subcommands.add_parser("status", help="Read an existing Windows task.")
     status.add_argument("schedule_id", help="Schedule ID from the configuration.")
+    status.add_argument("task_id", nargs="?", help="Linked task ID if needed.")
     status.add_argument(
         "--xml", action="store_true", help="Print the effective Windows task XML."
     )
@@ -66,8 +67,9 @@ def _load_schedule(args: argparse.Namespace, parser: argparse.ArgumentParser):
 def _preview(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
     config_path, schedule = _load_schedule(args, parser)
     try:
+        scheduler = require_scheduler()
         actions = [
-            {"task_id": task_id, **asdict(build_action(config_path, task_id))}
+            {"task_id": task_id, **asdict(scheduler.build_action(config_path, task_id))}
             for task_id in schedule.task_ids
         ]
     except (OSError, ValueError) as error:
@@ -84,19 +86,27 @@ def _preview(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
 def _register(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
     config_path, schedule = _load_schedule(args, parser)
     try:
-        name = register_schedule(
-            config_path, schedule, validate_only=args.validate_only
+        results = require_scheduler().register_schedule(
+            config_path,
+            schedule,
+            args.task_ids or None,
+            validate_only=args.validate_only,
         )
     except (OSError, ValueError) as error:
         parser.error(str(error))
-    print(f"{'Validated' if args.validate_only else 'Registered'}: {name}")
-    return 0
+    verb = "Validated" if args.validate_only else "Registered"
+    for result in results:
+        if result.error is None:
+            print(f"{verb} {result.task_id}: {result.path}")
+        else:
+            print(f"{result.task_id}: {result.error}", file=sys.stderr)
+    return int(any(result.error is not None for result in results))
 
 
 def _update(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
     config_path, schedule = _load_schedule(args, parser)
     try:
-        name = update_schedule(config_path, schedule)
+        name = require_scheduler().update_schedule(config_path, schedule, args.task_id)
     except (OSError, ValueError) as error:
         parser.error(str(error))
     print(f"Updated: {name}")
@@ -106,11 +116,11 @@ def _update(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
 def _status(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
     config_path, schedule = _load_schedule(args, parser)
     try:
-        task = query_schedule(config_path, schedule)
+        task = require_scheduler().query_schedule(config_path, schedule, args.task_id)
     except (OSError, ValueError) as error:
         parser.error(str(error))
     if args.xml:
-        print(task.xml)
+        print(task.definition)
         return 0
 
     print(f"Task: {task.path}")
